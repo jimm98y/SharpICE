@@ -99,6 +99,34 @@ namespace SharpICE.Tests
             }
         }
 
+        [TestMethod, DoNotParallelize] // of the thread pool of other tests starved, its answer late
+        public async Task NominatesThePairOfTheFirstCheckAtOnceNotOfTheNextTa()
+        {
+            var options = new Func<IceRole, IceAgentOptions>(role => new IceAgentOptions
+            {
+                Role = role,
+                IncludeLoopback = true,
+                AddressFilter = address => IPAddress.IsLoopback(address) && address.AddressFamily == AddressFamily.InterNetwork,
+                CheckInterval = TimeSpan.FromSeconds(1),
+            });
+            using var controlling = new IceAgent(options(IceRole.Controlling));
+            using var controlled = new IceAgent(options(IceRole.Controlled));
+            await controlling.GatherCandidatesAsync();
+            await controlled.GatherCandidatesAsync();
+            controlling.SetRemoteCredentials(controlled.LocalUfrag, controlled.LocalPassword);
+            controlled.SetRemoteCredentials(controlling.LocalUfrag, controlling.LocalPassword);
+            foreach (var candidate in controlled.LocalCandidates)
+                controlling.AddRemoteCandidate(candidate.ToString());
+            foreach (var candidate in controlling.LocalCandidates)
+                controlled.AddRemoteCandidate(candidate.ToString());
+            controlled.Start();
+            var started = DateTime.UtcNow;
+            controlling.Start();
+            while (controlling.SelectedPair?.Nominated != true && DateTime.UtcNow - started < Timeout)
+                await Task.Delay(5);
+            Assert.IsTrue(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(500), $"nominated of {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms, Ta 1 s");
+        }
+
         [TestMethod]
         public async Task ConnectsAndSendsBothWays()
         {

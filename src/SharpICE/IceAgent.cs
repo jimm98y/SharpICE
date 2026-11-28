@@ -1852,6 +1852,7 @@ namespace SharpICE
             }
 
             IceCandidatePair selectedNow = null;
+            Outgoing nomination = default;
             lock (_sync)
             {
                 if (_closed || !_transactions.TryGetValue(key, out IceCandidatePair pair))
@@ -1913,9 +1914,13 @@ namespace SharpICE
                     }
                     else if (!_pairs.Any(p => p.Nominated || p.Nominating))
                     {
-                        // the first pair that works, nominated by a check of USE-CANDIDATE
+                        // the first pair that works, nominated by a check of USE-CANDIDATE: at once, not of the next Ta - of
+                        //  the pair selected, DTLS waits for: of each connection 50-60 ms
                         pair.Nominating = true;
-                        _triggered.AddFirst(pair);
+                        if (pair.IsStream && pair.Connection == null)
+                            _triggered.AddFirst(pair);
+                        else
+                            nomination = new Outgoing(pair.Base, pair.Connection, BeginCheck(pair, DateTime.UtcNow), pair.RemoteEndPoint);
                     }
                 }
                 else if (pair.Nominated || SelectedPair == null || !SelectedPair.Nominated && pair.Priority > SelectedPair.Priority)
@@ -1923,6 +1928,8 @@ namespace SharpICE
                     selectedNow = Select(pair);
                 }
             }
+            if (nomination.Bytes != null)
+                SendStun(nomination);
             AfterSelect(selectedNow);
         }
 
