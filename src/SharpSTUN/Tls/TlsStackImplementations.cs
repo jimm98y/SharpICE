@@ -70,8 +70,7 @@ namespace SharpSTUN
 
             public Server(X509Certificate2 certificate)
             {
-                var credentials = DtlsCertificates.Load(certificate);
-                _server = new SharpDTLS.TlsServer(credentials.KeyPair, credentials.Certificate) { IntermediateCertificates = credentials.Intermediates };
+                _server = new SharpDTLS.TlsServer(DtlsCertificates.ToTransportCertificate(certificate));
             }
 
             public async Task<Stream> AcceptAsync(Stream inner, CancellationToken cancellationToken = default)
