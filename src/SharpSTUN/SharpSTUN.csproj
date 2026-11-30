@@ -18,8 +18,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- DTLS and TLS of STUN and TURN, and TLS of ICE-TCP -->
-    <PackageReference Include="SharpDTLS" Version="0.0.2" />
+    <!-- DTLS and TLS of STUN and TURN, and TLS of ICE-TCP: SharpDTLS of its checkout next to this one, as SharpSRTP has
+         it - of the package, a build of SharpWebRTC had two SharpDTLS of it, of two versions -->
+    <ProjectReference Include="..\..\..\SharpDTLS\src\SharpDTLS\SharpDTLS.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0' OR '$(TargetFramework)' == 'net472'">

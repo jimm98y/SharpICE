@@ -51,6 +51,19 @@ namespace SharpSTUN
     {
         /// <summary>The certificate and its private key, of a PKCS #12 export of it: its key is to be exportable.</summary>
         /// <exception cref="ArgumentException">Of no private key, or of one that is not exportable.</exception>
+        /// <summary>
+        /// The credentials of <paramref name="certificate"/> as SharpDTLS takes them: its key of PKCS#8, of the export of
+        /// <see cref="Load"/> - of .NET Framework a key of a PFX is exportable, but not as plaintext, so not of the key's
+        /// own export as SharpDTLS's BouncyCastle crypto would have it - and its intermediates.
+        /// </summary>
+        public static SharpDTLS.TransportCertificate ToTransportCertificate(X509Certificate2 certificate)
+        {
+            var loaded = Load(certificate);
+            byte[] pkcs8 = Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(loaded.KeyPair.Private).GetEncoded();
+            var intermediates = loaded.Intermediates.Select(c => new X509Certificate2(c.GetEncoded())).ToList();
+            return new SharpDTLS.TransportCertificate(new X509Certificate2(loaded.Certificate.GetEncoded()), pkcs8, intermediates);
+        }
+
         public static DtlsCredentials Load(X509Certificate2 certificate)
         {
             if (!certificate.HasPrivateKey)
