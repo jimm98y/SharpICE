@@ -394,6 +394,53 @@ namespace SharpICE
         {
             var addresses = new List<IPAddress>();
             var loopback = new List<IPAddress>();
+            foreach (var (address, isLoopback, preferred) in InterfaceAddresses())
+            {
+                if (address.AddressFamily == AddressFamily.InterNetworkV6)
+                {
+                    if (!_options.IncludeIPv6 || !IsUsableIPv6(address) || !preferred)
+                        continue;
+                }
+                if (_options.AddressFilter != null && !_options.AddressFilter(address))
+                    continue;
+
+                if (isLoopback || IPAddress.IsLoopback(address))
+                    loopback.Add(address);
+                else if (!addresses.Contains(address))
+                    addresses.Add(address);
+            }
+            if (_options.IncludeLoopback || addresses.Count == 0)
+                addresses.AddRange(loopback);
+            return Intermingle(addresses);
+        }
+
+        // The unicast addresses of IPv4 and IPv6 of the interfaces up, each of its interface's being of loopback and of its
+        // being preferred (of IPv6, of its duplicate address detection): the same of every agent, so read once of a while,
+        // not of each - of Windows, each agent's gathering read every adapter's properties again, of 1000 connections set up
+        // a sixth of their CPU. Read again of the addresses changed, and of 2 s at most: of a platform that does not tell, and
+        // of an address whose duplicate detection is done after it came.
+        private static (IPAddress Address, bool Loopback, bool Preferred)[] s_interfaceAddresses;
+        private static long s_interfaceAddressesAt;
+        private static int s_watchingAddresses;
+        private static readonly long InterfaceAddressesTicks = 2 * System.Diagnostics.Stopwatch.Frequency;
+
+        private static (IPAddress Address, bool Loopback, bool Preferred)[] InterfaceAddresses()
+        {
+            if (Interlocked.Exchange(ref s_watchingAddresses, 1) == 0)
+            {
+                try
+                {
+                    NetworkChange.NetworkAddressChanged += (s, e) => Volatile.Write(ref s_interfaceAddresses, null);
+                }
+                catch (Exception ex) when (ex is PlatformNotSupportedException || ex is NetworkInformationException)
+                {
+                    // read again of the 2 s alone
+                }
+            }
+            var addresses = Volatile.Read(ref s_interfaceAddresses);
+            if (addresses != null && System.Diagnostics.Stopwatch.GetTimestamp() - Interlocked.Read(ref s_interfaceAddressesAt) < InterfaceAddressesTicks)
+                return addresses;
+            var read = new List<(IPAddress, bool, bool)>();
             foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (networkInterface.OperationalStatus != OperationalStatus.Up)
@@ -402,27 +449,16 @@ namespace SharpICE
                 foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
                 {
                     var address = unicast.Address;
-                    if (address.AddressFamily == AddressFamily.InterNetworkV6)
-                    {
-                        if (!_options.IncludeIPv6 || !IsUsableIPv6(address) || !IsPreferred(unicast))
-                            continue;
-                    }
-                    else if (address.AddressFamily != AddressFamily.InterNetwork)
-                    {
-                        continue;
-                    }
-                    if (_options.AddressFilter != null && !_options.AddressFilter(address))
-                        continue;
-
-                    if (isLoopback || IPAddress.IsLoopback(address))
-                        loopback.Add(address);
-                    else if (!addresses.Contains(address))
-                        addresses.Add(address);
+                    if (address.AddressFamily == AddressFamily.InterNetwork)
+                        read.Add((address, isLoopback, true));
+                    else if (address.AddressFamily == AddressFamily.InterNetworkV6)
+                        read.Add((address, isLoopback, IsPreferred(unicast)));
                 }
             }
-            if (_options.IncludeLoopback || addresses.Count == 0)
-                addresses.AddRange(loopback);
-            return Intermingle(addresses);
+            addresses = read.ToArray();
+            Interlocked.Exchange(ref s_interfaceAddressesAt, System.Diagnostics.Stopwatch.GetTimestamp());
+            Volatile.Write(ref s_interfaceAddresses, addresses);
+            return addresses;
         }
 
         /// <summary>
