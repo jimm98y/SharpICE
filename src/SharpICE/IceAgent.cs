@@ -2084,6 +2084,47 @@ namespace SharpICE
             }
         }
 
+        /// <summary>
+        /// Sends <paramref name="data"/> on the selected pair, as <see cref="Send(byte[], int, int)"/>: of UDP, of the bytes
+        /// where they are, of no copy - of DTLS's records sent of a span of its own, a copy of each to an array was of every
+        /// packet of a data channel; of a relay or of TCP, of a copy of the pool's, the agent keeping no reference.
+        /// </summary>
+        public bool Send(ReadOnlySpan<byte> data)
+        {
+#if NET8_0_OR_GREATER
+            var pair = SelectedPair;
+            if (pair == null || _closed || State == IceConnectionState.Failed)
+                return false;
+            if (!pair.IsStream && pair.Base.Turn == null)
+            {
+                try
+                {
+                    pair.Base.Sender.SendTo(data, pair.RemoteEndPoint);
+                    return true;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
+                }
+                catch (SocketException ex)
+                {
+                    Trace($"Send to {pair.RemoteEndPoint} failed: {ex.SocketErrorCode}");
+                    return false;
+                }
+            }
+#endif
+            byte[] copy = ArrayPool<byte>.Shared.Rent(Math.Max(1, data.Length));
+            try
+            {
+                data.CopyTo(copy);
+                return Send(copy, 0, data.Length);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(copy);
+            }
+        }
+
         // through the relay: of a permission of the peer's address installed first, of none yet; a buffer of the pool's, back to it
         private async Task SendRelayedAsync(TurnClient turn, IPEndPoint to, byte[] buffer, int offset, int count, bool pooled = false)
         {
