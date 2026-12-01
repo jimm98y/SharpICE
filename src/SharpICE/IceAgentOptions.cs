@@ -165,6 +165,12 @@ namespace SharpICE
         public int PortMin { get; set; } = 0;
         public int PortMax { get; set; } = 0;
 
+        /// <summary>
+        /// Of one given, the host candidates of UDP of its one port, shared of every agent given it - of no socket of the
+        /// agent's own, and of no range of ports: <see cref="PortMin"/> and <see cref="PortMax"/> are not of them.
+        /// </summary>
+        public IceUdpMux UdpMux { get; set; }
+
         /// <summary>The pacing of its checks: one every Ta (RFC 8445 14.2).</summary>
         public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMilliseconds(50);
 

@@ -187,6 +187,12 @@ namespace SharpSTUN
         public IDictionary<string, string> Users { get; set; } = new Dictionary<string, string>();
 
         /// <summary>
+        /// The password of a user not of <see cref="Users"/>, or null of none: of credentials made of a secret of the server's
+        /// and not kept, as those of <c>SharpTURN.TurnRestCredentials</c> are. Not asked of a USERHASH.
+        /// </summary>
+        public Func<string, string> FindPassword { get; set; }
+
+        /// <summary>
         /// The password algorithms to offer (RFC 8489 9.2.4), in the order of preference, of the nonce cookie's "Password
         /// algorithms" feature: of any, a request signed of MESSAGE-INTEGRITY-SHA256; of none, of MD5 and MESSAGE-INTEGRITY alone,
         /// as a server of RFC 5389.
@@ -330,6 +336,7 @@ namespace SharpSTUN
             var socket = new Socket(endPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
             try
             {
+                SizeBuffers(socket);
                 socket.Bind(endPoint);
             }
             catch
@@ -339,10 +346,25 @@ namespace SharpSTUN
             }
             lock (_sync)
                 _udp.Add(socket);
-            _ = ServeUdpAsync(socket);
+            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint }.Start();
             var bound = (IPEndPoint)socket.LocalEndPoint;
             Trace($"UDP on {bound}");
             return bound;
+        }
+
+        // a listener of UDP of every client's datagrams, of one socket: buffers of a burst of all of them - of Windows' 64 KB,
+        //  of a TURN server's, a datagram of each of a hundred clients at once lost a third of them
+        private static void SizeBuffers(Socket socket)
+        {
+            try
+            {
+                socket.ReceiveBufferSize = 8 << 20;
+                socket.SendBufferSize = 8 << 20;
+            }
+            catch (SocketException)
+            {
+                // of a system that caps them lower: as they are
+            }
         }
 
         /// <summary>Answers the requests of TCP of the address; the address bound.</summary>
@@ -375,6 +397,7 @@ namespace SharpSTUN
             var peers = new ConcurrentDictionary<IPEndPoint, DtlsPeer>();
             try
             {
+                SizeBuffers(socket);
                 socket.Bind(endPoint);
                 dtls = CreateDtlsServer(socket, peers);
             }
@@ -543,31 +566,45 @@ namespace SharpSTUN
 
         // of a method of its own, as a lambda in the loop over the datagrams would make the compiler allocate its closure at each
         private static StunServerConnection UdpConnection(IPEndPoint local, IPEndPoint remote, UdpSender sender)
-            => new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, remote));
+        {
+#if NET8_0_OR_GREATER
+            // the client's address made once: of the listener's one sender of every client, its last peer seldom the next, and
+            //  of the lock of its map of each datagram, the relays' threads of each allocation waited on one another
+            var address = sender.AddressFor(remote);
+            return new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, address));
+#else
+            return new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, remote));
+#endif
+        }
 
-        private async Task ServeUdpAsync(Socket socket)
+        // of a thread of its own, of reads that block: a listener of every client's datagrams is seldom empty, and a read of
+        //  each pending, its completion of a thread of the pool's, cost three times the processor of a read that blocks
+        private void ServeUdp(Socket socket)
         {
             var local = (IPEndPoint)socket.LocalEndPoint;
             byte[] buffer = new byte[65536];
             var receiver = new UdpReceiver(socket);
             var sender = new UdpSender(socket);
-            // a connection of each client's 5-tuple, made once: past these, made again, as of a server of many clients
             var connections = new Dictionary<IPEndPoint, StunServerConnection>();
             while (!_cts.IsCancellationRequested)
             {
                 int received;
                 try
                 {
-                    received = await receiver.ReceiveAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
-                }
-                catch (SocketException)
-                {
-                    // an ICMP port unreachable of a response before, reported by Windows as a reset
-                    continue;
+                    received = receiver.Receive(buffer, 0, buffer.Length);
                 }
                 catch (ObjectDisposedException)
                 {
                     return;
+                }
+                catch (SocketException ex)
+                {
+                    // the socket closed under the read; else - a reset of an ICMP port unreachable of a response before, as
+                    //  Windows reports it, a datagram too long - the next
+                    if (_cts.IsCancellationRequested || ex.SocketErrorCode == SocketError.OperationAborted || ex.SocketErrorCode == SocketError.Interrupted
+                        || ex.SocketErrorCode == SocketError.NotSocket || ex.SocketErrorCode == SocketError.Shutdown)
+                        return;
+                    continue;
                 }
 
                 var remote = receiver.RemoteEndPoint;
@@ -1016,6 +1053,10 @@ namespace SharpSTUN
                 if (username != null && _options.Users.TryGetValue(username, out string found))
                 {
                     password = found;
+                }
+                else if (username != null && _options.FindPassword != null)
+                {
+                    password = _options.FindPassword(username);
                 }
                 else if (userhash != null && _options.UsernameAnonymity)
                 {
