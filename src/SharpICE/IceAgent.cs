@@ -127,6 +127,8 @@ namespace SharpICE
             public IPEndPoint EndPoint;
             public IceCandidate Candidate;
             public byte[] Buffer;
+            // of a host candidate of the options' UdpMux: its place of the shared socket, of no socket of its own
+            public IceUdpMux.Entry Mux;
 
             // of TCP: of connections
             public bool IsStream => Candidate.IsTcp;
@@ -604,7 +606,11 @@ namespace SharpICE
                     _mdns = responder;
                 }
             }
-            if (_options.IncludeUdp && !_options.RelayOnly)
+            if (_options.IncludeUdp && !_options.RelayOnly && _options.UdpMux != null)
+            {
+                GatherMuxed(addresses, gathered);
+            }
+            else if (_options.IncludeUdp && !_options.RelayOnly)
             {
                 for (int i = 0; i < addresses.Count; i++)
                 {
@@ -648,6 +654,59 @@ namespace SharpICE
                 await GatherRelayedAsync(gathered, cancellationToken).ConfigureAwait(false);
             return gathered;
         }
+
+        // of the options' UdpMux: a host candidate of each local address of the mux's socket of it, of its one port
+        private void GatherMuxed(List<IPAddress> addresses, List<IceCandidate> gathered)
+        {
+            for (int i = 0; i < addresses.Count; i++)
+            {
+                IceUdpMux.MuxSocket socket;
+                try
+                {
+                    socket = _options.UdpMux.GetSocket(addresses[i]);
+                }
+                catch (SocketException ex)
+                {
+                    Trace($"Could not bind {addresses[i]} of the mux's port {_options.UdpMux.Port}: {ex.Message}");
+                    continue;
+                }
+
+                var endPoint = socket.LocalEndPoint;
+                var candidate = new IceCandidate
+                {
+                    Foundation = (i + 1).ToString(CultureInfo.InvariantCulture),
+                    Component = IceCandidate.RtpComponent,
+                    Transport = "udp",
+                    Priority = IceCandidate.ComputePriority(IceCandidateType.Host, 65535 - i, IceCandidate.RtpComponent),
+                    Address = HostAddress(endPoint.Address),
+                    Port = endPoint.Port,
+                    Type = IceCandidateType.Host,
+                };
+                var local = new LocalBase { Socket = socket.Socket, Sender = new UdpSender(socket.Socket), EndPoint = endPoint, Candidate = candidate };
+                string ufrag;
+                lock (_sync)
+                {
+                    if (_closed)
+                        return;
+                    ufrag = LocalUfrag;
+                }
+                local.Mux = socket.Add(this, local, ufrag);
+                AddBase(local, gathered);
+            }
+        }
+
+        // a datagram of the mux, of a base of this agent's, of one at a time
+        internal void OnMuxDatagram(IceUdpMux.Entry entry, byte[] buffer, int count, IPEndPoint from)
+        {
+            if (_closed)
+                return;
+            // of a response to a check of ours, its address this agent's: the media of it routed here too
+            if (count >= 20 && StunMessage.IsStun(new ReadOnlySpan<byte>(buffer, 0, count)) && (buffer[0] & 0x01) != 0)
+                entry.Socket.Learn(entry, from);
+            OnDatagram(entry.Base, null, buffer, 0, count, from);
+        }
+
+        internal void TraceMux(string message) => Trace(message);
 
         // the unspecified address of the family, of a related address not to be told
         private static string NoAddress(AddressFamily family) => family == AddressFamily.InterNetworkV6 ? "::" : "0.0.0.0";
@@ -903,7 +962,16 @@ namespace SharpICE
                 TimeSpan rto = _options.InitialRetransmissionTimeout;
                 while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
                 {
-                    local.Socket.SendTo(bytes, serverEndPoint);
+                    if (local.Mux != null)
+                    {
+                        // of the shared socket: its response routed here of its transaction
+                        local.Mux.Expect(bytes, bytes.Length);
+                        local.Sender.SendTo(bytes, 0, bytes.Length, serverEndPoint);
+                    }
+                    else
+                    {
+                        local.Socket.SendTo(bytes, serverEndPoint);
+                    }
                     TimeSpan wait = TimeSpan.FromTicks(Math.Min(rto.Ticks, Math.Max(0, (deadline - DateTime.UtcNow).Ticks)));
                     if (await Task.WhenAny(answered.Task, Task.Delay(wait, cancellationToken)).ConfigureAwait(false) == answered.Task)
                         return (local, answered.Task.Result);
@@ -1295,6 +1363,9 @@ namespace SharpICE
         {
             LocalUfrag = RandomIceString(8);
             LocalPassword = RandomIceString(24);
+            // of the mux, the checks of the new ufrag routed here
+            foreach (var local in _bases)
+                local.Mux?.Socket.SetUfrag(local.Mux, LocalUfrag);
             RemoteUfrag = null;
             RemotePassword = null;
             _remoteKey = null;
@@ -2017,6 +2088,8 @@ namespace SharpICE
                 return;
             try
             {
+                // of the mux's shared socket: the response of a request routed here of its transaction
+                local.Mux?.Expect(bytes, length);
                 local.Sender.SendTo(bytes, 0, length, to);
             }
             catch (ObjectDisposedException)
@@ -2187,7 +2260,11 @@ namespace SharpICE
             s_idle.TryRemove(this, out _);
             foreach (var local in _bases)
             {
-                local.Socket?.Dispose();
+                // of the mux, the shared socket left to the others
+                if (local.Mux != null)
+                    local.Mux.Socket.Remove(local.Mux);
+                else
+                    local.Socket?.Dispose();
                 local.Listener?.Stop();
             }
             foreach (var connection in connections)
