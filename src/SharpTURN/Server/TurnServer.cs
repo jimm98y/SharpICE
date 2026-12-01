@@ -925,6 +925,12 @@ namespace SharpTURN
 
         private static Socket TryBind(IPAddress address, int port)
         {
+            // Windows binds a specific address over a port another socket holds of the wildcard, and the datagrams to that
+            //  address are the relay's from then, not their owner's - of a client of this host, of an ephemeral port of the
+            //  relays' range, its server's answers. Of a port of the wildcard taken, another: Linux refuses that bind itself
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
+                && IsWildcardTaken(address.AddressFamily, port))
+                return null;
             var socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
             try
             {
@@ -942,6 +948,24 @@ namespace SharpTURN
             {
                 socket.Dispose();
                 return null;
+            }
+        }
+
+        // whether a socket holds the port of the wildcard address of the family: of a probe of it, exclusive, let go at once
+        private static bool IsWildcardTaken(AddressFamily family, int port)
+        {
+            using (var probe = new Socket(family, SocketType.Dgram, ProtocolType.Udp))
+            {
+                try
+                {
+                    probe.ExclusiveAddressUse = true;
+                    probe.Bind(new IPEndPoint(family == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, port));
+                    return false;
+                }
+                catch (SocketException)
+                {
+                    return true;
+                }
             }
         }
 

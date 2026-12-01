@@ -169,6 +169,25 @@ namespace SharpICE.Tests
         }
 
         [TestMethod]
+        public async Task TakesNoPortAnotherSocketHoldsOfTheWildcard()
+        {
+            // a socket of this host of the wildcard - a client's, of an ephemeral port - of the one port of the relays' range:
+            //  of a relay of 127.0.0.1 bound over it, the datagrams to 127.0.0.1 of it the relay's, not the socket's
+            using var holder = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            holder.Bind(new IPEndPoint(IPAddress.Any, 0));
+            int port = ((IPEndPoint)holder.LocalEndPoint).Port;
+            var options = ServerOptions();
+            options.PortMin = options.PortMax = port;
+            using var server = new TurnServer(options);
+            var udp = server.ListenUdp(new IPEndPoint(IPAddress.Loopback, 0));
+            using var client = new TurnClient(ClientOptions());
+            await client.ConnectAsync("turn:127.0.0.1:" + udp.Port);
+
+            var error = await Assert.ThrowsExactlyAsync<TurnException>(() => client.AllocateAsync());
+            Assert.AreEqual(TurnErrorCode.InsufficientCapacity, error.Code);
+        }
+
+        [TestMethod]
         public async Task RelaysOnlyOfAPermission()
         {
             using var server = new TurnServer(ServerOptions());
