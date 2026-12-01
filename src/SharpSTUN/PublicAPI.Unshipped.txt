@@ -105,3 +105,5 @@ static SharpSTUN.TlsStacks.SharpDtls.get -> SharpSTUN.ITlsStack
 static SharpSTUN.TlsStacks.System.get -> SharpSTUN.ITlsStack
 SharpSTUN.StunServerOptions.MaxDtlsPeersPerAddress.get -> int
 SharpSTUN.StunServerOptions.MaxDtlsPeersPerAddress.set -> void
+SharpSTUN.StunServerOptions.FindPassword.get -> System.Func<string, string>
+SharpSTUN.StunServerOptions.FindPassword.set -> void

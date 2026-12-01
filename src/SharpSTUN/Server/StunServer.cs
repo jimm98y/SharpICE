@@ -187,6 +187,12 @@ namespace SharpSTUN
         public IDictionary<string, string> Users { get; set; } = new Dictionary<string, string>();
 
         /// <summary>
+        /// The password of a user not of <see cref="Users"/>, or null of none: of credentials made of a secret of the server's
+        /// and not kept, as those of <c>SharpTURN.TurnRestCredentials</c> are. Not asked of a USERHASH.
+        /// </summary>
+        public Func<string, string> FindPassword { get; set; }
+
+        /// <summary>
         /// The password algorithms to offer (RFC 8489 9.2.4), in the order of preference, of the nonce cookie's "Password
         /// algorithms" feature: of any, a request signed of MESSAGE-INTEGRITY-SHA256; of none, of MD5 and MESSAGE-INTEGRITY alone,
         /// as a server of RFC 5389.
@@ -1016,6 +1022,10 @@ namespace SharpSTUN
                 if (username != null && _options.Users.TryGetValue(username, out string found))
                 {
                     password = found;
+                }
+                else if (username != null && _options.FindPassword != null)
+                {
+                    password = _options.FindPassword(username);
                 }
                 else if (userhash != null && _options.UsernameAnonymity)
                 {

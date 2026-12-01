@@ -106,6 +106,15 @@ namespace SharpTURN
         /// </summary>
         public bool AllowUnauthenticated { get; set; }
 
+        /// <summary>
+        /// The peers of the server's own process, of a server of them alone: of one given, each relay of UDP a port of
+        /// <see cref="PortMin"/> to <see cref="PortMax"/> of no socket - its clients' data handed to the peers of a call, and
+        /// theirs to the clients of <see cref="ITurnLocalRelay.SendFromPeer"/>, the server's own. A permission or channel of
+        /// any other peer is answered 403 (in place of <see cref="AllowPeer"/>), TCP allocations 442, and EVEN-PORT's
+        /// reservations 508.
+        /// </summary>
+        public ITurnLocalPeer LocalPeer { get; set; }
+
         /// <summary>What it does, a line at a time, of anything given.</summary>
         public Action<string> Trace { get; set; }
     }
@@ -139,7 +148,7 @@ namespace SharpTURN
     /// data connection closes with its peer's, and the other way round, and all of them with the allocation.
     /// </para>
     /// </remarks>
-    public sealed class TurnServer : IDisposable
+    public sealed class TurnServer : IDisposable, ITurnLocalRelay
     {
         public static readonly TimeSpan PermissionLifetime = TurnConstants.PermissionLifetime;
         public static readonly TimeSpan ChannelLifetime = TurnConstants.ChannelLifetime;
@@ -157,6 +166,10 @@ namespace SharpTURN
             public IPEndPoint Advertised;
             public DateTime Expires;
             public AddressFamily Family => EndPoint.AddressFamily;
+            // of a relay of the local peers, of no socket: the peer its client sent to first, whose its peers' data is told
+            //  to be - of a peer of two endpoints, a host's and a public one, of the one the client's checks answered of
+            public bool IsVirtual;
+            public IPEndPoint LocalPeer;
         }
 
         private sealed class Channel
@@ -286,7 +299,16 @@ namespace SharpTURN
             };
             _stun.ConnectionClosed += (s, connection) => Remove(connection.Key, "its connection ended");
             _timer = new Timer(_ => Sweep(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            _options.LocalPeer?.Attach(this);
         }
+
+        // of local peers: the relays of no socket, of the relayed transport addresses their clients are told of, read of every
+        //  datagram of a peer's; and the ports they hold, of each address
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<IPEndPoint, (Allocation Allocation, Relay Relay)> _virtualRelays
+            = new System.Collections.Concurrent.ConcurrentDictionary<IPEndPoint, (Allocation, Relay)>();
+        private readonly HashSet<IPEndPoint> _virtualPorts = new HashSet<IPEndPoint>();
+
+        private bool IsLocalOnly => _options.LocalPeer != null;
 
         /// <summary>The STUN server underneath, of its listeners.</summary>
         public StunServer Stun => _stun;
@@ -400,7 +422,12 @@ namespace SharpTURN
         // Whether the peer may be relayed to, over UDP or (for Connect) TCP: not the server's own, and allowed by the options.
         private bool IsAllowed(IPEndPoint peer, bool tcp = false)
         {
-            if (peer == null || IsOwn(peer, tcp))
+            if (peer == null)
+                return false;
+            // of local peers, those alone: the host's own, which IsOwn refuses, are what they are
+            if (IsLocalOnly)
+                return !tcp && _options.LocalPeer.IsLocal(new IPEndPoint(Normalize(peer.Address), peer.Port));
+            if (IsOwn(peer, tcp))
                 return false;
             return _options.AllowPeer == null || _options.AllowPeer(peer);
         }
@@ -413,6 +440,8 @@ namespace SharpTURN
             address = Normalize(address);
             if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
                 return false;
+            if (IsLocalOnly)
+                return _options.LocalPeer.IsLocal(new IPEndPoint(address, 0));
             if (_options.AllowPeer == null)
                 return true;
             return _options.AllowPeer.Method == ((Func<IPEndPoint, bool>)TurnPeers.IsPublic).Method
@@ -513,6 +542,11 @@ namespace SharpTURN
                 return request.Error(StunErrorCode.BadRequest, "Bad Request");
             if (additionalFamily != null && additionalFamily != AddressFamily.InterNetworkV6)
                 return request.Error(StunErrorCode.BadRequest, "Bad Request");
+            // of local peers: relays of UDP of no socket, of no port of another to reserve
+            if (IsLocalOnly && tcp)
+                return request.Error(TurnErrorCode.UnsupportedTransportProtocol, "Unsupported Transport Protocol");
+            if (IsLocalOnly && (token != null || reserveNext))
+                return request.Error(TurnErrorCode.InsufficientCapacity, "Insufficient Capacity");
 
             // the family asked for, IPv4 of none (RFC 8656 7.2)
             var family = requestedFamily ?? AddressFamily.InterNetwork;
@@ -598,6 +632,22 @@ namespace SharpTURN
                 }
                 allocation.Relays.Add(MakeRelay(reservation.Socket, expires));
             }
+            else if (IsLocalOnly)
+            {
+                var relay = MakeVirtualRelay(RelayAddressOf(family, request.Connection), evenPort != null, expires);
+                if (relay == null)
+                    return request.Error(TurnErrorCode.InsufficientCapacity, "Insufficient Capacity");
+                allocation.Relays.Add(relay);
+                if (additionalFamily != null)
+                {
+                    var v6 = RelayAddressOf(AddressFamily.InterNetworkV6, request.Connection);
+                    var second = v6 != null ? MakeVirtualRelay(v6, false, expires) : null;
+                    if (second != null)
+                        allocation.Relays.Add(second);
+                    else
+                        allocation.AddressError = v6 == null ? (TurnErrorCode.AddressFamilyNotSupported, "Address Family not Supported") : (TurnErrorCode.InsufficientCapacity, "Insufficient Capacity");
+                }
+            }
             else
             {
                 var address = RelayAddressOf(family, request.Connection);
@@ -631,7 +681,12 @@ namespace SharpTURN
             lock (_sync)
                 _allocations[key] = allocation;
             foreach (var relay in allocation.Relays)
-                _ = relay.Listener != null ? AcceptPeersAsync(allocation, relay) : RelayAsync(allocation, relay);
+            {
+                if (relay.IsVirtual)
+                    _virtualRelays[relay.Advertised] = (allocation, relay);
+                else
+                    _ = relay.Listener != null ? AcceptPeersAsync(allocation, relay) : RelayAsync(allocation, relay);
+            }
             Trace($"Allocated {(tcp ? "TCP " : "")}{string.Join(", ", allocation.Relays.Select(r => r.EndPoint))} for {request.Connection.RemoteEndPoint} of {allocation.Username}");
             return Allocated(request, allocation);
         }
@@ -779,7 +834,9 @@ namespace SharpTURN
             if (_options.RelayAddress != null)
                 return _options.RelayAddress;
             var local = connection.LocalEndPoint.Address;
-            if (local.AddressFamily == AddressFamily.InterNetwork && !local.Equals(IPAddress.Any))
+            // of local peers, not of the loopback a client connected over: no agent of a host's candidates pairs with it,
+            //  as a peer of an interface's would
+            if (local.AddressFamily == AddressFamily.InterNetwork && !local.Equals(IPAddress.Any) && !(IsLocalOnly && IPAddress.IsLoopback(local)))
                 return local;
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
@@ -789,7 +846,8 @@ namespace SharpTURN
                 if (address != null)
                     return address;
             }
-            return null;
+            // of a host of the loopback alone, it after all
+            return IPAddress.IsLoopback(local) && local.AddressFamily == AddressFamily.InterNetwork ? local : null;
         }
 
         private Relay MakeRelay(Socket socket, DateTime expires)
@@ -799,6 +857,33 @@ namespace SharpTURN
                 ? new IPEndPoint(_options.AdvertisedRelayAddress, endPoint.Port)
                 : endPoint;
             return new Relay { Socket = socket, Sender = new UdpSender(socket), EndPoint = endPoint, Advertised = advertised, Expires = expires };
+        }
+
+        // of local peers: a relay of a port of the range at random, held of no socket - no datagram comes to it, its peers'
+        //  data handed to it of SendFromPeer - of null of none free
+        private Relay MakeVirtualRelay(IPAddress address, bool even, DateTime expires)
+        {
+            if (address == null)
+                return null;
+            for (int attempt = 0; attempt < 64; attempt++)
+            {
+                int port = RandomPort(_options.PortMin, _options.PortMax);
+                if (even)
+                    port &= ~1;
+                if (port < _options.PortMin)
+                    continue;
+                var endPoint = new IPEndPoint(address, port);
+                lock (_sync)
+                {
+                    if (!_virtualPorts.Add(endPoint))
+                        continue;
+                }
+                var advertised = _options.AdvertisedRelayAddress != null && address.AddressFamily == _options.AdvertisedRelayAddress.AddressFamily
+                    ? new IPEndPoint(_options.AdvertisedRelayAddress, port)
+                    : endPoint;
+                return new Relay { EndPoint = endPoint, Advertised = advertised, Expires = expires, IsVirtual = true };
+            }
+            return null;
         }
 
         // a port of the range at random (RFC 6056), as RFC 8656 7.2 recommends
@@ -886,37 +971,74 @@ namespace SharpTURN
                         return;
                     }
 
-                    var peer = receiver.RemoteEndPoint;
-                    // of more than a Data indication's 16 bit length takes, framed: dropped, as no client could read it
-                    if (TurnIndication.Size(peer, count, false) - StunMessage.HeaderLength > ushort.MaxValue)
-                        continue;
-                    Channel channel;
-                    lock (_sync)
-                    {
-                        if (allocation.Closed || !allocation.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow)
-                            continue;
-                        channel = allocation.ChannelOf(peer);
-                        if (channel != null && channel.Expires < DateTime.UtcNow)
-                            channel = null;
-                    }
-
-                    int start, length;
-                    if (channel != null)
-                    {
-                        start = RelayRoom - StunFraming.ChannelDataHeaderLength;
-                        length = TurnChannelData.Frame(buffer.AsSpan(start), channel.Number, count, allocation.Connection.IsStream);
-                    }
-                    else
-                    {
-                        start = RelayRoom - TurnIndication.HeaderSize(peer);
-                        length = TurnIndication.Frame(buffer.AsSpan(start), TurnMethod.Data, peer, count);
-                    }
-                    allocation.Connection.Send(buffer, start, length);
+                    ToClient(allocation, receiver.RemoteEndPoint, buffer, count);
                 }
             }
             finally
             {
                 ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        // a peer's datagram of count bytes at RelayRoom of the buffer, to the client of the allocation, of a permission of its
+        //  address - of ChannelData of a channel bound to the peer, else of a Data indication - framed where it is; false of none
+        private bool ToClient(Allocation allocation, IPEndPoint peer, byte[] buffer, int count)
+        {
+            // of more than a Data indication's 16 bit length takes, framed: dropped, as no client could read it
+            if (TurnIndication.Size(peer, count, false) - StunMessage.HeaderLength > ushort.MaxValue)
+                return false;
+            Channel channel;
+            lock (_sync)
+            {
+                if (allocation.Closed || !allocation.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow)
+                    return false;
+                channel = allocation.ChannelOf(peer);
+                if (channel != null && channel.Expires < DateTime.UtcNow)
+                    channel = null;
+            }
+
+            int start, length;
+            if (channel != null)
+            {
+                start = RelayRoom - StunFraming.ChannelDataHeaderLength;
+                length = TurnChannelData.Frame(buffer.AsSpan(start), channel.Number, count, allocation.Connection.IsStream);
+            }
+            else
+            {
+                start = RelayRoom - TurnIndication.HeaderSize(peer);
+                length = TurnIndication.Frame(buffer.AsSpan(start), TurnMethod.Data, peer, count);
+            }
+            allocation.Connection.Send(buffer, start, length);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool IsRelayed(IPEndPoint address) => address != null && _virtualRelays.ContainsKey(address);
+
+        /// <inheritdoc/>
+        public bool SendFromPeer(IPEndPoint relayed, IPEndPoint peer, ReadOnlySpan<byte> data)
+        {
+            if (relayed == null || !_virtualRelays.TryGetValue(relayed, out var of))
+                return false;
+            // of the peer its client sent to there: its answers of that endpoint, whichever of the peer's sends them
+            var from = Volatile.Read(ref of.Relay.LocalPeer) ?? peer;
+            if (from == null)
+                return false;
+            // of the header written before it, of the most an indication of IPv6 takes, and ChannelData's padding of a
+            //  stream after it
+            byte[] framed = ArrayPool<byte>.Shared.Rent(RelayRoom + data.Length + 4);
+            try
+            {
+                data.CopyTo(framed.AsSpan(RelayRoom));
+                return ToClient(of.Allocation, from, framed, data.Length);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException || ex is IOException || ex is SocketException)
+            {
+                return false;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(framed);
             }
         }
 
@@ -961,10 +1083,26 @@ namespace SharpTURN
                     return;
                 relay = allocation.RelayOf(peer.AddressFamily);
                 // of a relay of TCP, nothing of a Send indication: its data goes over connections of their own
-                if (relay == null || relay.Socket == null)
+                if (relay == null || relay.Socket == null && !relay.IsVirtual)
                     return;
                 if (checkPermission && (!allocation.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow))
                     return;
+                // the first peer its client sent to, whose its peers' answers are told to be of
+                if (relay.IsVirtual && relay.LocalPeer == null)
+                    Volatile.Write(ref relay.LocalPeer, peer);
+            }
+            if (relay.IsVirtual)
+            {
+                // of a call, of no socket: of the relayed address the client was told of, as the peer's datagram would be of it
+                try
+                {
+                    _options.LocalPeer.Deliver(peer, relay.Advertised, buffer, offset, count);
+                }
+                catch (Exception ex)
+                {
+                    Trace($"Delivery to {peer} failed: {ex.Message}");
+                }
+                return;
             }
             try
             {
@@ -1390,6 +1528,11 @@ namespace SharpTURN
             {
                 if (!allocation.Relays.Remove(relay))
                     return;
+                if (relay.IsVirtual)
+                {
+                    ((ICollection<KeyValuePair<IPEndPoint, (Allocation, Relay)>>)_virtualRelays).Remove(new KeyValuePair<IPEndPoint, (Allocation, Relay)>(relay.Advertised, (allocation, relay)));
+                    _virtualPorts.Remove(relay.EndPoint);
+                }
                 last = allocation.Relays.Count == 0;
                 // of a TCP allocation, its peers' connections, and the client's data connections of them, with it (RFC 6062 5.5)
                 if (last)

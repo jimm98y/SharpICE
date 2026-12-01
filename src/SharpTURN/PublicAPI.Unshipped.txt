@@ -29,3 +29,18 @@ static readonly SharpTURN.TurnConstants.ConnectionBindTimeout -> System.TimeSpan
 static readonly SharpTURN.TurnConstants.ConnectTimeout -> System.TimeSpan
 static SharpTURN.TurnMessageExtensions.AddConnectionId(this SharpSTUN.StunMessage message, uint connectionId) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.GetConnectionId(this SharpSTUN.StunMessage message) -> uint?
+SharpTURN.ITurnLocalPeer
+SharpTURN.ITurnLocalPeer.Attach(SharpTURN.ITurnLocalRelay relay) -> void
+SharpTURN.ITurnLocalPeer.Deliver(System.Net.IPEndPoint peer, System.Net.IPEndPoint relayed, byte[] buffer, int offset, int count) -> void
+SharpTURN.ITurnLocalPeer.IsLocal(System.Net.IPEndPoint peer) -> bool
+SharpTURN.ITurnLocalRelay
+SharpTURN.ITurnLocalRelay.IsRelayed(System.Net.IPEndPoint address) -> bool
+SharpTURN.ITurnLocalRelay.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, System.ReadOnlySpan<byte> data) -> bool
+SharpTURN.TurnServer.IsRelayed(System.Net.IPEndPoint address) -> bool
+SharpTURN.TurnServer.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, System.ReadOnlySpan<byte> data) -> bool
+SharpTURN.TurnServerOptions.LocalPeer.get -> SharpTURN.ITurnLocalPeer
+SharpTURN.TurnServerOptions.LocalPeer.set -> void
+SharpTURN.TurnRestCredentials
+static SharpTURN.TurnRestCredentials.Create(string secret, System.TimeSpan lifetime, out string password, string name = null) -> string
+static SharpTURN.TurnRestCredentials.FindPassword(string secret) -> System.Func<string, string>
+static SharpTURN.TurnRestCredentials.Password(string secret, string username) -> string

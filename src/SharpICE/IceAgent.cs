@@ -748,6 +748,8 @@ namespace SharpICE
                     // of the family's bases; of an address that is the base's own, no NAT: nothing to tell of
                     if (local.EndPoint.AddressFamily != address.AddressFamily || local.EndPoint.Address.Equals(address))
                         continue;
+                    // of the mux's socket: a peer of the address of a TURN server of the process, as of the socket's own
+                    local.Mux?.Socket.AddPublic(address);
                     bool stream = local.Listener != null;
                     string text = address.ToString();
                     lock (_sync)
@@ -1265,7 +1267,8 @@ namespace SharpICE
                             pair.Priority = PairPriority(pair);
                         Trace($"Signalled {existing}");
                     }
-                    return false;
+                    // known already, and used: of a relayed candidate, its checks come through the relay before it is trickled
+                    return true;
                 }
                 _remoteCandidates.Add(candidate);
                 _lastRemoteCandidate = DateTime.UtcNow;
@@ -1879,6 +1882,13 @@ namespace SharpICE
                         pair.State = IceCandidatePairState.Waiting;
                     _triggered.AddLast(pair);
                 }
+                // of our first check on it unanswered, of UDP: sent again at the next tick, not of its timeout (RFC 8445
+                //  7.3.1.4) - the peer's check opens the way back, a NAT's binding or its relay's permission, which ours came
+                //  too early for and was dropped of; once of each check, of a peer that sends its own again and again
+                else if (!IsLite && _started && pair.State == IceCandidatePairState.InProgress && !pair.IsStream && pair.Transmissions == 1)
+                {
+                    pair.NextTransmission = DateTime.UtcNow;
+                }
 
                 // nominated by the controlling agent (RFC 8445 7.3.1.5): selected once a check of ours on it succeeds too; of a
                 // lite agent, which checks nothing, as it is
@@ -2090,7 +2100,11 @@ namespace SharpICE
             {
                 // of the mux's shared socket: the response of a request routed here of its transaction
                 local.Mux?.Expect(bytes, length);
-                local.Sender.SendTo(bytes, 0, length, to);
+                // of a relayed address of a TURN server of the process: to it, of a call, of no socket
+                if (local.Mux?.Socket.RelayOf(to) is ITurnLocalRelay relay)
+                    relay.SendFromPeer(to, local.EndPoint, new ReadOnlySpan<byte>(bytes, 0, length));
+                else
+                    local.Sender.SendTo(bytes, 0, length, to);
             }
             catch (ObjectDisposedException)
             {
@@ -2141,6 +2155,8 @@ namespace SharpICE
                 _ = SendRelayedAsync(turn, pair.RemoteEndPoint, copy, 0, count, true);
                 return turn.IsAllocated;
             }
+            if (pair.LocalRelay != null)
+                return pair.LocalRelay.SendFromPeer(pair.RemoteEndPoint, pair.Base.EndPoint, new ReadOnlySpan<byte>(buffer, offset, count));
             try
             {
                 pair.Base.Sender.SendTo(buffer, offset, count, pair.RemoteEndPoint);
@@ -2168,6 +2184,8 @@ namespace SharpICE
             var pair = SelectedPair;
             if (pair == null || _closed || State == IceConnectionState.Failed)
                 return false;
+            if (pair.LocalRelay != null)
+                return pair.LocalRelay.SendFromPeer(pair.RemoteEndPoint, pair.Base.EndPoint, data);
             if (!pair.IsStream && pair.Base.Turn == null)
             {
                 try

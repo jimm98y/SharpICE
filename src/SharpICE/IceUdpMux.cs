@@ -20,6 +20,7 @@
 // SOFTWARE.
 
 using SharpSTUN;
+using SharpTURN;
 using System;
 using System.Buffers;
 using System.Collections.Concurrent;
@@ -42,8 +43,13 @@ namespace SharpICE
     /// request it answers, of its transaction; of anything else - DTLS, RTP, RTCP, indications - the agent of the address it
     /// came of. Each agent's datagrams are handled in order, of one at a time, as of a socket of its own. TCP and relayed
     /// candidates are of their own as without it.
+    /// <para>
+    /// Of a TURN server of the process given it as its <see cref="TurnServerOptions.LocalPeer"/>, its peers: the datagrams its
+    /// clients relay to an address of the mux's - of a host candidate, or of a public address of one - handed to the agents
+    /// of a call, as of the relayed address, and the agents' to a relayed address of it handed to the server, of no socket.
+    /// </para>
     /// </summary>
-    public sealed class IceUdpMux : IDisposable
+    public sealed class IceUdpMux : IDisposable, ITurnLocalPeer
     {
         // of a datagram, at most: a jumbo frame's, as of an agent's own socket
         internal const int MaxDatagram = 9216;
@@ -55,6 +61,10 @@ namespace SharpICE
 
         private readonly object _sync = new object();
         private readonly Dictionary<IPAddress, MuxSocket> _sockets = new Dictionary<IPAddress, MuxSocket>();
+        // the public addresses of a NAT of one to one the agents told of, of the socket of each: of a TURN server's client,
+        //  a peer of them too
+        private readonly ConcurrentDictionary<IPAddress, MuxSocket> _public = new ConcurrentDictionary<IPAddress, MuxSocket>();
+        private ITurnLocalRelay _relay;
         private bool _disposed;
 
         /// <param name="port">The port of every local address; of 0, one the first address is given, of all of them then.</param>
@@ -103,6 +113,47 @@ namespace SharpICE
                 socket.Start();
                 return socket;
             }
+        }
+
+        // the TURN server of the process's relays, of one attached
+        internal ITurnLocalRelay Relay => Volatile.Read(ref _relay);
+
+        private static IPAddress Normalize(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
+        private MuxSocket SocketOf(IPAddress address)
+        {
+            address = Normalize(address);
+            lock (_sync)
+            {
+                if (_sockets.TryGetValue(address, out var socket))
+                    return socket;
+            }
+            return _public.TryGetValue(address, out var of) ? of : null;
+        }
+
+        /// <inheritdoc/>
+        bool ITurnLocalPeer.IsLocal(IPEndPoint peer) => peer != null && (peer.Port == 0 || peer.Port == Port) && SocketOf(peer.Address) != null;
+
+        /// <inheritdoc/>
+        void ITurnLocalPeer.Deliver(IPEndPoint peer, IPEndPoint relayed, byte[] buffer, int offset, int count)
+        {
+            if (peer == null || relayed == null || buffer == null || count > MaxDatagram || peer.Port != Port)
+                return;
+            var socket = SocketOf(peer.Address);
+            if (socket == null)
+                return;
+            // of the pool, the agent's once queued: the server's buffer its own again at once
+            var copy = DatagramBuffers.Rent(MaxDatagram);
+            Buffer.BlockCopy(buffer, offset, copy, 0, count);
+            if (!socket.Dispatch(copy, count, relayed))
+                DatagramBuffers.Return(copy);
+        }
+
+        /// <inheritdoc/>
+        void ITurnLocalPeer.Attach(ITurnLocalRelay relay)
+        {
+            if (Interlocked.CompareExchange(ref _relay, relay, null) != null && !ReferenceEquals(Volatile.Read(ref _relay), relay))
+                throw new InvalidOperationException("The mux is the local peer of a TURN server already.");
         }
 
         public void Dispose()
@@ -175,6 +226,16 @@ namespace SharpICE
             public IPEndPoint LocalEndPoint { get; }
 
             public void Start() => Task.Run(ReceiveLoopAsync);
+
+            // a public address an agent told of of this socket's port
+            public void AddPublic(IPAddress address) => _mux._public.TryAdd(Normalize(address), this);
+
+            // of the relayed address of the TURN server of the process, its relay; else null
+            public ITurnLocalRelay RelayOf(IPEndPoint to)
+            {
+                var relay = _mux.Relay;
+                return relay != null && relay.IsRelayed(to) ? relay : null;
+            }
 
             // an agent's base of this socket, routed to of its ufrag from now
             public Entry Add(IceAgent agent, IceAgent.LocalBase local, string ufrag)
@@ -265,9 +326,7 @@ namespace SharpICE
 
                     try
                     {
-                        var from = receiver.RemoteEndPoint;
-                        var entry = Route(new ReadOnlySpan<byte>(buffer, 0, count), from);
-                        if (entry != null && entry.Enqueue(buffer, count, from))
+                        if (Dispatch(buffer, count, receiver.RemoteEndPoint))
                             buffer = DatagramBuffers.Rent(MaxDatagram);
                     }
                     catch (Exception ex)
@@ -275,6 +334,13 @@ namespace SharpICE
                         _mux.Trace?.Invoke($"Datagram from {receiver.RemoteEndPoint} failed: {ex}");
                     }
                 }
+            }
+
+            // a datagram of a buffer of the pool, to its agent: of true, the agent's from now; of false, of none, the caller's still
+            public bool Dispatch(byte[] buffer, int count, IPEndPoint from)
+            {
+                var entry = Route(new ReadOnlySpan<byte>(buffer, 0, count), from);
+                return entry != null && entry.Enqueue(buffer, count, from);
             }
 
             // the agent a datagram is of, or null of none

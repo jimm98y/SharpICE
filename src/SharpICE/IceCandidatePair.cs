@@ -45,7 +45,12 @@ namespace SharpICE
             Base = local;
             Remote = remote;
             RemoteEndPoint = remoteEndPoint;
+            // of the mux's socket and a relayed address of a TURN server of the process: its data to it of a call
+            LocalRelay = local.Mux?.Socket.RelayOf(remoteEndPoint);
         }
+
+        // of a pair of a relayed address of a TURN server of the process, of the mux: its relays, sent to of no socket
+        internal readonly SharpTURN.ITurnLocalRelay LocalRelay;
 
         internal IceAgent.LocalBase Base { get; }
 
