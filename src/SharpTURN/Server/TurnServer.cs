@@ -170,6 +170,8 @@ namespace SharpTURN
             //  to be - of a peer of two endpoints, a host's and a public one, of the one the client's checks answered of
             public bool IsVirtual;
             public IPEndPoint LocalPeer;
+            // of a relay of UDP of a socket: the thread its datagrams are read of
+            public TurnRelayPoller Poller;
         }
 
         private sealed class Channel
@@ -684,8 +686,10 @@ namespace SharpTURN
             {
                 if (relay.IsVirtual)
                     _virtualRelays[relay.Advertised] = (allocation, relay);
+                else if (relay.Listener != null)
+                    _ = AcceptPeersAsync(allocation, relay);
                 else
-                    _ = relay.Listener != null ? AcceptPeersAsync(allocation, relay) : RelayAsync(allocation, relay);
+                    StartRelay(allocation, relay);
             }
             Trace($"Allocated {(tcp ? "TCP " : "")}{string.Join(", ", allocation.Relays.Select(r => r.EndPoint))} for {request.Connection.RemoteEndPoint} of {allocation.Username}");
             return Allocated(request, allocation);
@@ -966,41 +970,6 @@ namespace SharpTURN
                 {
                     return true;
                 }
-            }
-        }
-
-        // the peers' datagrams: of a permission of their address, to the client - of ChannelData of a channel bound to the peer,
-        // else of a Data indication (RFC 8656 11.3, 12.7)
-        private async Task RelayAsync(Allocation allocation, Relay relay)
-        {
-            // the peer's data read past the room the header of a Data indication of IPv6 takes, the most of any, so that its
-            // ChannelData's header, or its Data indication's, is written before it where it is; of a buffer of a pool
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(RelayRoom + ushort.MaxValue + RelayRoom);
-            var receiver = new UdpReceiver(relay.Socket);
-            try
-            {
-                while (true)
-                {
-                    int count;
-                    try
-                    {
-                        count = await receiver.ReceiveAsync(buffer, RelayRoom, ushort.MaxValue).ConfigureAwait(false);
-                    }
-                    catch (SocketException)
-                    {
-                        continue;
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        return;
-                    }
-
-                    ToClient(allocation, receiver.RemoteEndPoint, buffer, count);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
             }
         }
 
@@ -1579,6 +1548,9 @@ namespace SharpTURN
                     }
                 }
             }
+            // of no more reads of it before it is closed
+            if (relay.Poller != null && relay.Socket != null)
+                relay.Poller.Remove(relay.Socket);
             relay.Socket?.Dispose();
             relay.Listener?.Stop();
             reserved?.Dispose();
@@ -1604,6 +1576,26 @@ namespace SharpTURN
 
         #endregion // Lifetimes
 
+        // the threads of the relays' datagrams, of TurnRelayPoller.MaxRelays each, made as relays are
+        private readonly List<TurnRelayPoller> _pollers = new List<TurnRelayPoller>();
+
+        // a relay of UDP: its peers' datagrams read of a thread of many relays
+        private void StartRelay(Allocation allocation, Relay relay)
+        {
+            TurnRelayPoller poller;
+            lock (_pollers)
+            {
+                poller = _pollers.Find(p => p.Count < TurnRelayPoller.MaxRelays);
+                if (poller == null)
+                {
+                    poller = new TurnRelayPoller(RelayRoom);
+                    _pollers.Add(poller);
+                }
+                relay.Poller = poller;
+                poller.Add(relay.Socket, (peer, buffer, count) => ToClient(allocation, peer, buffer, count));
+            }
+        }
+
         public void Dispose()
         {
             _timer.Dispose();
@@ -1620,6 +1612,12 @@ namespace SharpTURN
                 Remove(allocation.Key, "closed");
             foreach (var reservation in reservations)
                 reservation.Socket.Dispose();
+            lock (_pollers)
+            {
+                foreach (var poller in _pollers)
+                    poller.Dispose();
+                _pollers.Clear();
+            }
         }
     }
 }

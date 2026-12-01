@@ -68,6 +68,10 @@ namespace SharpSTUN
         public ValueTask<int> ReceiveAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken = default)
             => _socket.ReceiveFromAsync(buffer.AsMemory(offset, count), SocketFlags.None, _address, cancellationToken);
 
+        /// <summary>A datagram into the buffer, of a read that blocks until one comes: its length; whom of, <see cref="RemoteEndPoint"/>.</summary>
+        public int Receive(byte[] buffer, int offset, int count)
+            => _socket.ReceiveFrom(buffer.AsSpan(offset, count), SocketFlags.None, _address);
+
         /// <summary>The sender of the last datagram, normalized: one instance of each sender.</summary>
         public IPEndPoint RemoteEndPoint
         {
@@ -91,6 +95,15 @@ namespace SharpSTUN
             var result = await _socket.ReceiveFromAsync(new ArraySegment<byte>(buffer, offset, count), SocketFlags.None, _any).ConfigureAwait(false);
             _from = EndPoints.Normalize((IPEndPoint)result.RemoteEndPoint);
             return result.ReceivedBytes;
+        }
+
+        /// <summary>A datagram into the buffer, of a read that blocks until one comes: its length; whom of, <see cref="RemoteEndPoint"/>.</summary>
+        public int Receive(byte[] buffer, int offset, int count)
+        {
+            EndPoint from = _any;
+            int received = _socket.ReceiveFrom(buffer, offset, count, SocketFlags.None, ref from);
+            _from = EndPoints.Normalize((IPEndPoint)from);
+            return received;
         }
 
         /// <summary>The sender of the last datagram, normalized.</summary>
@@ -135,6 +148,21 @@ namespace SharpSTUN
 
 #if NET8_0_OR_GREATER
         public int SendTo(ReadOnlySpan<byte> data, IPEndPoint to) => _socket.SendTo(data, SocketFlags.None, AddressOf(to));
+
+        /// <summary>
+        /// The address of <paramref name="to"/> as this socket sends to it, made once: of one peer of every datagram - a client
+        /// of a server's listener - sent to of <see cref="SendTo(byte[], int, int, SocketAddress)"/>, of no lookup and no lock of
+        /// each, as of a socket of many peers the last one is seldom the next.
+        /// </summary>
+        public SocketAddress AddressFor(IPEndPoint to)
+        {
+            var endPoint = _socket.AddressFamily == AddressFamily.InterNetworkV6 && to.AddressFamily == AddressFamily.InterNetwork
+                ? new IPEndPoint(to.Address.MapToIPv6(), to.Port)
+                : to;
+            return endPoint.Serialize();
+        }
+
+        public int SendTo(byte[] buffer, int offset, int count, SocketAddress to) => _socket.SendTo(buffer.AsSpan(offset, count), SocketFlags.None, to);
 
         private SocketAddress AddressOf(IPEndPoint to)
         {

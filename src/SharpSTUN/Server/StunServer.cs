@@ -346,7 +346,7 @@ namespace SharpSTUN
             }
             lock (_sync)
                 _udp.Add(socket);
-            _ = ServeUdpAsync(socket);
+            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint }.Start();
             var bound = (IPEndPoint)socket.LocalEndPoint;
             Trace($"UDP on {bound}");
             return bound;
@@ -566,31 +566,45 @@ namespace SharpSTUN
 
         // of a method of its own, as a lambda in the loop over the datagrams would make the compiler allocate its closure at each
         private static StunServerConnection UdpConnection(IPEndPoint local, IPEndPoint remote, UdpSender sender)
-            => new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, remote));
+        {
+#if NET8_0_OR_GREATER
+            // the client's address made once: of the listener's one sender of every client, its last peer seldom the next, and
+            //  of the lock of its map of each datagram, the relays' threads of each allocation waited on one another
+            var address = sender.AddressFor(remote);
+            return new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, address));
+#else
+            return new StunServerConnection(StunServerProtocol.Udp, local, remote, (data, offset, count) => sender.SendTo(data, offset, count, remote));
+#endif
+        }
 
-        private async Task ServeUdpAsync(Socket socket)
+        // of a thread of its own, of reads that block: a listener of every client's datagrams is seldom empty, and a read of
+        //  each pending, its completion of a thread of the pool's, cost three times the processor of a read that blocks
+        private void ServeUdp(Socket socket)
         {
             var local = (IPEndPoint)socket.LocalEndPoint;
             byte[] buffer = new byte[65536];
             var receiver = new UdpReceiver(socket);
             var sender = new UdpSender(socket);
-            // a connection of each client's 5-tuple, made once: past these, made again, as of a server of many clients
             var connections = new Dictionary<IPEndPoint, StunServerConnection>();
             while (!_cts.IsCancellationRequested)
             {
                 int received;
                 try
                 {
-                    received = await receiver.ReceiveAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
-                }
-                catch (SocketException)
-                {
-                    // an ICMP port unreachable of a response before, reported by Windows as a reset
-                    continue;
+                    received = receiver.Receive(buffer, 0, buffer.Length);
                 }
                 catch (ObjectDisposedException)
                 {
                     return;
+                }
+                catch (SocketException ex)
+                {
+                    // the socket closed under the read; else - a reset of an ICMP port unreachable of a response before, as
+                    //  Windows reports it, a datagram too long - the next
+                    if (_cts.IsCancellationRequested || ex.SocketErrorCode == SocketError.OperationAborted || ex.SocketErrorCode == SocketError.Interrupted
+                        || ex.SocketErrorCode == SocketError.NotSocket || ex.SocketErrorCode == SocketError.Shutdown)
+                        return;
+                    continue;
                 }
 
                 var remote = receiver.RemoteEndPoint;
