@@ -77,6 +77,14 @@ namespace SharpTURN
         /// <summary>How many allocations - and reservations - the server has at most, of all its users; more are answered 508.</summary>
         public int MaxAllocations { get; set; } = 1000;
 
+        /// <summary>
+        /// How many allocations - and reservations - the clients of one address have at most at once; more are answered 486. Of
+        /// credentials made of each client's asking (<see cref="TurnRestCredentials"/>), of a user each, the quota of each user
+        /// holds no client back: one could take every allocation of <see cref="MaxAllocations"/>. Of clients behind one NAT, more.
+        /// No limit by default.
+        /// </summary>
+        public int MaxAllocationsPerAddress { get; set; } = int.MaxValue;
+
         /// <summary>How many peers' addresses an allocation may have permissions of at once; more are answered 508.</summary>
         public int MaxPermissionsPerAllocation { get; set; } = 128;
 
@@ -186,6 +194,8 @@ namespace SharpTURN
             public string Key;
             public StunServerConnection Connection;
             public string Username;
+            // the client's address, of its quota
+            public IPAddress Address;
             public byte[] TransactionId;
             public byte[] ReservationToken;
             public (int Code, string Reason)? AddressError;
@@ -253,7 +263,33 @@ namespace SharpTURN
             public Socket Socket;
             public DateTime Expires;
             public string Username;
+            public IPAddress Address;
         }
+
+        // of the quotas, under the lock: the allocations, reservations and allocations being made of each user and each
+        //  client's address - counted as each is taken and let go, not of a scan of all of them of each Allocate
+        private readonly Dictionary<string, int> _heldOfUser = new Dictionary<string, int>();
+        private readonly Dictionary<IPAddress, int> _heldOfAddress = new Dictionary<IPAddress, int>();
+
+        private void Hold(string user, IPAddress address, int delta)
+        {
+            if (user != null)
+                Adjust(_heldOfUser, user, delta);
+            if (address != null)
+                Adjust(_heldOfAddress, address, delta);
+        }
+
+        private static void Adjust<T>(Dictionary<T, int> counts, T key, int delta)
+        {
+            counts.TryGetValue(key, out int count);
+            count += delta;
+            if (count <= 0)
+                counts.Remove(key);
+            else
+                counts[key] = count;
+        }
+
+        private static int Count<T>(Dictionary<T, int> counts, T key) => key != null && counts.TryGetValue(key, out int count) ? count : 0;
 
         private readonly TurnServerOptions _options;
         private readonly StunServer _stun;
@@ -557,48 +593,45 @@ namespace SharpTURN
             if (token == null && RelayAddressOf(family, request.Connection) == null)
                 return request.Error(TurnErrorCode.AddressFamilyNotSupported, "Address Family not Supported");
 
+            var clientAddress = Normalize(request.Connection.RemoteEndPoint.Address);
             lock (_sync)
             {
                 // the reservations of EVEN-PORT ports too, as each holds a port as an allocation does; and the allocations
                 // being made of other connections now, whose sockets are being bound outside the lock, that Allocates at once
                 // of many connections take no more than the quotas
-                int pendingOfUser = request.Username != null && _pendingOf.TryGetValue(request.Username, out int pending) ? pending : 0;
-                if (request.Username != null && _allocations.Values.Count(a => a.Username == request.Username)
-                    + _reservations.Values.Count(r => r.Username == request.Username) + pendingOfUser >= _options.MaxAllocationsPerUser)
+                if (Count(_heldOfUser, request.Username) >= _options.MaxAllocationsPerUser)
+                    return request.Error(TurnErrorCode.AllocationQuotaReached, "Allocation Quota Reached");
+                if (Count(_heldOfAddress, clientAddress) >= _options.MaxAllocationsPerAddress)
                     return request.Error(TurnErrorCode.AllocationQuotaReached, "Allocation Quota Reached");
                 if (_allocations.Count + _reservations.Count + _pending >= _options.MaxAllocations)
                     return request.Error(TurnErrorCode.InsufficientCapacity, "Insufficient Capacity");
                 _pending++;
-                if (request.Username != null)
-                    _pendingOf[request.Username] = pendingOfUser + 1;
+                Hold(request.Username, clientAddress, 1);
             }
+            StunMessage response = null;
             try
             {
-                return AllocateRelays(request, message, key, tcp, token, evenPort, reserveNext, family, additionalFamily);
+                response = AllocateRelays(request, message, key, tcp, token, evenPort, reserveNext, family, additionalFamily, clientAddress);
+                return response;
             }
             finally
             {
                 lock (_sync)
                 {
                     _pending--;
-                    if (request.Username != null && _pendingOf.TryGetValue(request.Username, out int pending))
-                    {
-                        if (pending <= 1)
-                            _pendingOf.Remove(request.Username);
-                        else
-                            _pendingOf[request.Username] = pending - 1;
-                    }
+                    // the slot the allocation holds from now, given back as it ends; of one not made, at once
+                    if (response == null || response.Class != StunMessageClass.SuccessResponse)
+                        Hold(request.Username, clientAddress, -1);
                 }
             }
         }
 
         // the allocations being made now, of their quota's slot taken before their sockets are bound
         private int _pending;
-        private readonly Dictionary<string, int> _pendingOf = new Dictionary<string, int>();
 
         // of the slot of the quotas taken: the relays bound, and the allocation of them
         private StunMessage AllocateRelays(StunServerRequest request, StunMessage message, string key, bool tcp, StunAttribute token, bool? evenPort, bool reserveNext,
-            AddressFamily family, AddressFamily? additionalFamily)
+            AddressFamily family, AddressFamily? additionalFamily, IPAddress clientAddress)
         {
             DateTime expires = DateTime.UtcNow + Lifetime(message, false);
             var allocation = new Allocation
@@ -606,6 +639,7 @@ namespace SharpTURN
                 Key = key,
                 Connection = request.Connection,
                 Username = request.Username,
+                Address = clientAddress,
                 TransactionId = message.TransactionId,
                 IsTcp = tcp,
             };
@@ -625,7 +659,10 @@ namespace SharpTURN
                 {
                     string tokenKey = Convert.ToBase64String(token.Value);
                     if (_reservations.TryGetValue(tokenKey, out reservation))
+                    {
                         _reservations.Remove(tokenKey);
+                        Hold(reservation.Username, reservation.Address, -1);
+                    }
                 }
                 if (reservation == null || reservation.Expires < DateTime.UtcNow)
                 {
@@ -665,7 +702,10 @@ namespace SharpTURN
                         random.GetBytes(value);
                     allocation.ReservationToken = value;
                     lock (_sync)
-                        _reservations[Convert.ToBase64String(value)] = new Reservation { Socket = reserved, Expires = DateTime.UtcNow + ReservationLifetime, Username = request.Username };
+                    {
+                        _reservations[Convert.ToBase64String(value)] = new Reservation { Socket = reserved, Expires = DateTime.UtcNow + ReservationLifetime, Username = request.Username, Address = clientAddress };
+                        Hold(request.Username, clientAddress, 1);
+                    }
                 }
 
                 // the IPv6 relay of a dual allocation, or the reason there is none (RFC 8656 7.2 step 9)
@@ -1500,8 +1540,10 @@ namespace SharpTURN
                 }
                 foreach (var token in _reservations.Where(r => r.Value.Expires <= now).Select(r => r.Key).ToList())
                 {
-                    released.Add(_reservations[token].Socket);
+                    var reservation = _reservations[token];
+                    released.Add(reservation.Socket);
                     _reservations.Remove(token);
+                    Hold(reservation.Username, reservation.Address, -1);
                 }
             }
             foreach (var peer in unbound)
@@ -1540,10 +1582,12 @@ namespace SharpTURN
                     allocation.Closed = true;
                     if (_allocations.TryGetValue(allocation.Key, out var current) && current == allocation)
                         _allocations.Remove(allocation.Key);
+                    Hold(allocation.Username, allocation.Address, -1);
                     // the port it reserved of EVEN-PORT, of no other allocation taken yet, released with it
                     if (allocation.ReservationToken != null && _reservations.TryGetValue(Convert.ToBase64String(allocation.ReservationToken), out var reservation))
                     {
                         _reservations.Remove(Convert.ToBase64String(allocation.ReservationToken));
+                        Hold(reservation.Username, reservation.Address, -1);
                         reserved = reservation.Socket;
                     }
                 }

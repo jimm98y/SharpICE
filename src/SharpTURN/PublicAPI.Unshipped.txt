@@ -44,3 +44,5 @@ SharpTURN.TurnRestCredentials
 static SharpTURN.TurnRestCredentials.Create(string secret, System.TimeSpan lifetime, out string password, string name = null) -> string
 static SharpTURN.TurnRestCredentials.FindPassword(string secret) -> System.Func<string, string>
 static SharpTURN.TurnRestCredentials.Password(string secret, string username) -> string
+SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.get -> int
+SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.set -> void

@@ -411,7 +411,12 @@ namespace SharpICE
             : IThreadPoolWorkItem
 #endif
         {
+            // of the datagrams queued and not handled yet, at most: past them dropped, as of a socket's buffer full - of a peer
+            //  that floods its own agent, or one of a ufrag it knows, of no end each held a buffer of the pool of up to 16 KB
+            internal const int MaxQueued = 512;
+
             private readonly ConcurrentQueue<(byte[] Buffer, int Count, IPEndPoint From)> _queue = new ConcurrentQueue<(byte[], int, IPEndPoint)>();
+            private int _queued;
             private int _scheduled;
 
             public Entry(MuxSocket socket, IceAgent agent, IceAgent.LocalBase local, string ufrag)
@@ -440,6 +445,11 @@ namespace SharpICE
             {
                 if (Removed)
                     return false;
+                if (Interlocked.Increment(ref _queued) > MaxQueued)
+                {
+                    Interlocked.Decrement(ref _queued);
+                    return false;
+                }
                 _queue.Enqueue((buffer, count, from));
                 if (Interlocked.Exchange(ref _scheduled, 1) == 0)
                 {
@@ -470,6 +480,7 @@ namespace SharpICE
                         finally
                         {
                             DatagramBuffers.Return(datagram.Buffer);
+                            Interlocked.Decrement(ref _queued);
                         }
                     }
                     Volatile.Write(ref _scheduled, 0);
