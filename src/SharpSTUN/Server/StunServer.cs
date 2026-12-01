@@ -336,6 +336,7 @@ namespace SharpSTUN
             var socket = new Socket(endPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
             try
             {
+                SizeBuffers(socket);
                 socket.Bind(endPoint);
             }
             catch
@@ -349,6 +350,21 @@ namespace SharpSTUN
             var bound = (IPEndPoint)socket.LocalEndPoint;
             Trace($"UDP on {bound}");
             return bound;
+        }
+
+        // a listener of UDP of every client's datagrams, of one socket: buffers of a burst of all of them - of Windows' 64 KB,
+        //  of a TURN server's, a datagram of each of a hundred clients at once lost a third of them
+        private static void SizeBuffers(Socket socket)
+        {
+            try
+            {
+                socket.ReceiveBufferSize = 8 << 20;
+                socket.SendBufferSize = 8 << 20;
+            }
+            catch (SocketException)
+            {
+                // of a system that caps them lower: as they are
+            }
         }
 
         /// <summary>Answers the requests of TCP of the address; the address bound.</summary>
@@ -381,6 +397,7 @@ namespace SharpSTUN
             var peers = new ConcurrentDictionary<IPEndPoint, DtlsPeer>();
             try
             {
+                SizeBuffers(socket);
                 socket.Bind(endPoint);
                 dtls = CreateDtlsServer(socket, peers);
             }
