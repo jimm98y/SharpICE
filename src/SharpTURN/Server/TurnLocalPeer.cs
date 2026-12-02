@@ -59,6 +59,14 @@ namespace SharpTURN
         /// datagram of a relay of a socket is: false of no such relay, or of no permission of the peer.
         /// </summary>
         bool SendFromPeer(IPEndPoint relayed, IPEndPoint peer, ReadOnlySpan<byte> data);
+
+        /// <summary>
+        /// As <see cref="SendFromPeer(IPEndPoint, IPEndPoint, ReadOnlySpan{byte})"/>, of the datagram framed where it is: the
+        /// <see cref="TurnServer.FramingRoom"/> bytes before <paramref name="offset"/> and the <see cref="TurnServer.FramingTail"/>
+        /// after the datagram the relay's to write its header and padding in until this returns - of no copy of it. Of less
+        /// room, of a copy.
+        /// </summary>
+        bool SendFromPeer(IPEndPoint relayed, IPEndPoint peer, byte[] buffer, int offset, int count);
     }
 
     /// <summary>

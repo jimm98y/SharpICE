@@ -111,9 +111,22 @@ namespace SharpICE.Tests
                 Assert.IsTrue(viewer.Send(up, 0, up.Length));
                 Assert.IsTrue(server.Send(down, 0, down.Length), "of the array");
                 Assert.IsTrue(server.Send(new ReadOnlySpan<byte>(down)), "of a span");
+                // framed where it is, of the room around it; of none, of a copy
+                byte[] roomy = new byte[IceAgent.SendRoom + down.Length + IceAgent.SendTail];
+                down.CopyTo(roomy, IceAgent.SendRoom);
+                Assert.IsTrue(server.SendInPlace(roomy, IceAgent.SendRoom, down.Length), "in place");
+                Assert.IsTrue(server.SendInPlace(down, 0, down.Length), "of no room");
             }
-            await Until(() => { lock (toServer) lock (toViewer) return toServer.Count == 20 && toViewer.Count == 40; }, () => $"relayed {toServer.Count} up, {toViewer.Count} down");
+            await Until(() => { lock (toServer) lock (toViewer) return toServer.Count == 20 && toViewer.Count == 80; }, () => $"relayed {toServer.Count} up, {toViewer.Count} down");
             CollectionAssert.AreEqual(Enumerable.Range(0, 20).Select(i => $"up {i}").ToList(), toServer);
+            CollectionAssert.AreEquivalent(Enumerable.Range(0, 20).SelectMany(i => Enumerable.Repeat($"down {i}", 4)).ToList(), toViewer);
+        }
+
+        [TestMethod]
+        public void TheRoomOfAFrameInPlaceIsOfTheLargestHeader()
+        {
+            Assert.AreEqual(TurnIndication.HeaderSize(new IPEndPoint(IPAddress.IPv6Any, 0)), TurnServer.FramingRoom);
+            Assert.IsGreaterThanOrEqualTo(StunFraming.ChannelDataHeaderLength, TurnServer.FramingRoom);
         }
 
         [TestMethod]

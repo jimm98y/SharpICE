@@ -93,6 +93,10 @@ namespace SharpSTUN
         /// <summary>The 5-tuple, as a string: alike of every datagram of one client of UDP.</summary>
         public string Key { get; }
 
+        // of the handler of its messages: what it found of the connection - a TURN server's allocation - kept, so that each
+        //  datagram of it is not of a lookup of its key, a string of fifty characters hashed, under the server's lock
+        internal object State;
+
         /// <summary>Of TLS or DTLS.</summary>
         public bool IsSecure => Protocol == StunServerProtocol.Tls || Protocol == StunServerProtocol.Dtls;
 
@@ -346,7 +350,9 @@ namespace SharpSTUN
             }
             lock (_sync)
                 _udp.Add(socket);
-            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint }.Start();
+            // of a priority above the others': of every client's datagrams, of one thread, a thread of it behind of the
+            //  processor's other work held all of them up - of its socket's buffers of megabytes, a queue of a third of a second
+            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint, Priority = ThreadPriority.AboveNormal }.Start();
             var bound = (IPEndPoint)socket.LocalEndPoint;
             Trace($"UDP on {bound}");
             return bound;
@@ -737,22 +743,12 @@ namespace SharpSTUN
                         stream = await _tls.AcceptAsync(stream, deadline.Token).ConfigureAwait(false);
                     }
                     using (stream)
+                    using (var sender = new StreamSender(stream, client.Dispose, _options.WriteTimeout))
                     {
-                        var writing = new object();
-                        connection = new StunServerConnection(tls ? StunServerProtocol.Tls : StunServerProtocol.Tcp, local, from, (data, offset, count) =>
-                        {
-                            try
-                            {
-                                lock (writing)
-                                    stream.Write(data, offset, count);
-                            }
-                            catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException)
-                            {
-                                // of a write that timed out, or of a connection gone: closed, its reads ended with it
-                                client.Dispose();
-                                throw;
-                            }
-                        });
+                        // of no caller blocked of a client that reads too slowly - a TURN server's relay, or the media thread of a
+                        //  server relaying in-process - its writes queued, and past a limit dropped; one of no progress past the
+                        //  write timeout closes the connection, its reads ended with it
+                        connection = new StunServerConnection(tls ? StunServerProtocol.Tls : StunServerProtocol.Tcp, local, from, sender.Send);
                         // the connection's one buffer, of a pool: of a datagram's size, larger only as a message takes it, so that
                         // a connection that sends nothing holds little
                         byte[] buffer = ArrayPool<byte>.Shared.Rent(1500);
@@ -790,6 +786,10 @@ namespace SharpSTUN
                                 if (handoff != null)
                                 {
                                     deadline.CancelAfter(System.Threading.Timeout.Infinite);
+                                    // of what is queued written first - the response that hands it over - and of no writes of
+                                    //  the sender after: the stream the taker's alone
+                                    await sender.DrainAsync().ConfigureAwait(false);
+                                    sender.Dispose();
                                     await handoff(stream).ConfigureAwait(false);
                                     return;
                                 }
@@ -1046,6 +1046,14 @@ namespace SharpSTUN
                 }
             }
 
+            // of a nonce not valid now - expired, of another configuration, of another source (a data connection of TURN, a NAT's
+            //  mapping changed), or made up - 438 of a new one at once, before any key is derived: of a flood of requests of
+            //  made up nonces, of the one thread of the listener's, no work of each but the nonce's. A client retries of the new
+            //  nonce, of its credentials checked then; of 401, it would take them for wrong
+            //  Of another realm, 401 below, as of credentials not of this server's
+            if (realm == _options.Realm && !IsNonceValid(nonce, from))
+                return Challenge(request, from, StunErrorCode.StaleNonce, "Stale Nonce");
+
             // the user, of its name, or of its hash
             string password = null;
             if (realm == _options.Realm)
@@ -1076,8 +1084,6 @@ namespace SharpSTUN
             bool valid = request.HasIntegritySha256 ? request.VerifyIntegritySha256(candidate) : request.VerifyIntegrity(candidate);
             if (!valid)
                 return Challenge(request, from, StunErrorCode.Unauthorized, "Unauthenticated");
-            if (!IsNonceValid(nonce, from))
-                return Challenge(request, from, StunErrorCode.StaleNonce, "Stale Nonce");
 
             // MESSAGE-INTEGRITY-SHA256, unless the request was of MD5 as of no algorithm listed, of MESSAGE-INTEGRITY then
             key = candidate;

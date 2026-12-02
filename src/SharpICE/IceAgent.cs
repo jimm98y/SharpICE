@@ -2127,6 +2127,25 @@ namespace SharpICE
             return bytes;
         }
 
+        /// <summary>The bytes before a datagram <see cref="SendInPlace"/> may write in: a TURN server's header of it.</summary>
+        public const int SendRoom = SharpTURN.TurnServer.FramingRoom;
+
+        /// <summary>The bytes after a datagram <see cref="SendInPlace"/> may write in: its padding.</summary>
+        public const int SendTail = SharpTURN.TurnServer.FramingTail;
+
+        /// <summary>
+        /// Sends a datagram on the selected pair, as <see cref="Send(byte[], int, int)"/>, the <see cref="SendRoom"/> bytes before
+        /// <paramref name="offset"/> and the <see cref="SendTail"/> after it the agent's to write in until this returns: of a
+        /// relay of a TURN server of the process (<see cref="IceUdpMux"/>), the datagram framed where it is, of no copy of it.
+        /// </summary>
+        public bool SendInPlace(byte[] buffer, int offset, int count)
+        {
+            var pair = SelectedPair;
+            if (pair?.LocalRelay != null && !_closed && State != IceConnectionState.Failed)
+                return pair.LocalRelay.SendFromPeer(pair.RemoteEndPoint, pair.Base.EndPoint, buffer, offset, count);
+            return Send(buffer, offset, count);
+        }
+
         /// <summary>Sends a datagram on the selected pair - of TCP, framed (RFC 4571). False of none selected yet, or of one that failed.</summary>
         public bool Send(byte[] buffer, int offset, int count)
         {
