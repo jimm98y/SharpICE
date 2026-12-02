@@ -60,7 +60,8 @@ namespace SharpTURN
             _wakeEndPoint = _wake.LocalEndPoint;
             // of no relay yet, its own socket: select takes no list of none
             _sockets = new[] { _wake };
-            _thread = new Thread(Run) { IsBackground = true, Name = "TURN relays" };
+            // of a priority above the others', as of the listeners' (StunServer.ListenUdp): of the datagrams of hundreds of relays
+            _thread = new Thread(Run) { IsBackground = true, Name = "TURN relays", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
         }
 
@@ -194,6 +195,17 @@ namespace SharpTURN
                         catch (Exception)
                         {
                             // a datagram's of a client gone: the others' as they are
+                        }
+                        // the next of it only of one there: of a read of a socket emptied, its WouldBlock thrown and caught - of
+                        //  a socket of a datagram of each wait, as a rule, of each datagram - cost more than the read of it
+                        try
+                        {
+                            if (socket.Available == 0)
+                                break;
+                        }
+                        catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException)
+                        {
+                            break;
                         }
                     }
                 }

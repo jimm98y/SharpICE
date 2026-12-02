@@ -93,6 +93,10 @@ namespace SharpSTUN
         /// <summary>The 5-tuple, as a string: alike of every datagram of one client of UDP.</summary>
         public string Key { get; }
 
+        // of the handler of its messages: what it found of the connection - a TURN server's allocation - kept, so that each
+        //  datagram of it is not of a lookup of its key, a string of fifty characters hashed, under the server's lock
+        internal object State;
+
         /// <summary>Of TLS or DTLS.</summary>
         public bool IsSecure => Protocol == StunServerProtocol.Tls || Protocol == StunServerProtocol.Dtls;
 
@@ -346,7 +350,9 @@ namespace SharpSTUN
             }
             lock (_sync)
                 _udp.Add(socket);
-            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint }.Start();
+            // of a priority above the others': of every client's datagrams, of one thread, a thread of it behind of the
+            //  processor's other work held all of them up - of its socket's buffers of megabytes, a queue of a third of a second
+            new Thread(() => ServeUdp(socket)) { IsBackground = true, Name = "STUN UDP " + socket.LocalEndPoint, Priority = ThreadPriority.AboveNormal }.Start();
             var bound = (IPEndPoint)socket.LocalEndPoint;
             Trace($"UDP on {bound}");
             return bound;

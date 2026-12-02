@@ -239,6 +239,41 @@ namespace SharpTURN
                     _channelsOfPeer.Remove(channel.Peer);
                 }
             }
+
+            // of the datagrams relayed to the client, read of no lock - of every peer's datagram, of many threads at once, as of
+            //  a call's agents each sending of its own: the permissions and the channels of each peer as of their last change,
+            //  copied of each change under the lock (Publish), as they change of a request now and then, not of each datagram
+            public sealed class Paths
+            {
+                public Dictionary<IPAddress, DateTime> Permissions = new Dictionary<IPAddress, DateTime>();
+                public Dictionary<IPEndPoint, Channel> ChannelsOfPeer = new Dictionary<IPEndPoint, Channel>();
+                // of the client's datagrams to its peers, of no lock either: its channels of their numbers, and its relays
+                public Dictionary<ushort, Channel> Channels = new Dictionary<ushort, Channel>();
+                public Relay[] Relays = Array.Empty<Relay>();
+
+                public Relay RelayOf(AddressFamily family)
+                {
+                    foreach (var relay in Relays)
+                    {
+                        if (relay.Family == family)
+                            return relay;
+                    }
+                    return null;
+                }
+            }
+
+            private Paths _paths = new Paths();
+
+            public Paths Current => Volatile.Read(ref _paths);
+
+            // under the lock, of each change of Permissions or of the channels
+            public void Publish() => Volatile.Write(ref _paths, new Paths
+            {
+                Permissions = new Dictionary<IPAddress, DateTime>(Permissions),
+                ChannelsOfPeer = new Dictionary<IPEndPoint, Channel>(_channelsOfPeer),
+                Channels = new Dictionary<ushort, Channel>(Channels),
+                Relays = Relays.ToArray(),
+            });
         }
 
         // a peer's connection of a TCP allocation: being made of a Connect, waiting for its ConnectionBind, or bound - relayed
@@ -366,9 +401,12 @@ namespace SharpTURN
             return endPoint;
         }
 
-        // the addresses of this host's interfaces: read again each minute, as they change
+        // the addresses of this host's interfaces, and the IPv4 address of the first that is up and not the loopback - of the
+        //  relayed addresses of a server of no RelayAddress: read again each minute, as they change, not of each Allocate, as
+        //  reading them takes tens of milliseconds on Windows, of the one thread of a listener of UDP that every client waits on
         private static readonly object HostAddressesSync = new object();
         private static HashSet<IPAddress> _hostAddresses;
+        private static IPAddress _interfaceIPv4;
         private static DateTime _hostAddressesRead;
 
         private static HashSet<IPAddress> HostAddresses
@@ -377,26 +415,48 @@ namespace SharpTURN
             {
                 lock (HostAddressesSync)
                 {
-                    if (_hostAddresses == null || DateTime.UtcNow - _hostAddressesRead > TimeSpan.FromMinutes(1))
-                    {
-                        var addresses = new HashSet<IPAddress>();
-                        try
-                        {
-                            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-                            {
-                                foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
-                                    addresses.Add(Normalize(unicast.Address));
-                            }
-                        }
-                        catch (NetworkInformationException)
-                        {
-                        }
-                        _hostAddresses = addresses;
-                        _hostAddressesRead = DateTime.UtcNow;
-                    }
+                    ReadHostAddresses();
                     return _hostAddresses;
                 }
             }
+        }
+
+        private static IPAddress InterfaceIPv4
+        {
+            get
+            {
+                lock (HostAddressesSync)
+                {
+                    ReadHostAddresses();
+                    return _interfaceIPv4;
+                }
+            }
+        }
+
+        // under HostAddressesSync
+        private static void ReadHostAddresses()
+        {
+            if (_hostAddresses != null && DateTime.UtcNow - _hostAddressesRead <= TimeSpan.FromMinutes(1))
+                return;
+            var addresses = new HashSet<IPAddress>();
+            IPAddress interfaceIPv4 = null;
+            try
+            {
+                foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    var unicasts = nic.GetIPProperties().UnicastAddresses;
+                    foreach (var unicast in unicasts)
+                        addresses.Add(Normalize(unicast.Address));
+                    if (interfaceIPv4 == null && nic.OperationalStatus == OperationalStatus.Up && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                        interfaceIPv4 = unicasts.Select(u => u.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                }
+            }
+            catch (NetworkInformationException)
+            {
+            }
+            _hostAddresses = addresses;
+            _interfaceIPv4 = interfaceIPv4;
+            _hostAddressesRead = DateTime.UtcNow;
         }
 
         private static IPAddress Normalize(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
@@ -721,7 +781,10 @@ namespace SharpTURN
             }
 
             lock (_sync)
+            {
                 _allocations[key] = allocation;
+                allocation.Publish();
+            }
             foreach (var relay in allocation.Relays)
             {
                 if (relay.IsVirtual)
@@ -806,6 +869,7 @@ namespace SharpTURN
                     return request.Error(TurnErrorCode.InsufficientCapacity, "Insufficient Capacity");
                 foreach (var address in addresses)
                     allocation.Permissions[address] = DateTime.UtcNow + PermissionLifetime;
+                allocation.Publish();
             }
             return request.Success();
         }
@@ -846,6 +910,7 @@ namespace SharpTURN
 
                 allocation.AddChannel(new Channel { Number = channel, Peer = peer, Expires = DateTime.UtcNow + ChannelLifetime });
                 allocation.Permissions[peer.Address] = DateTime.UtcNow + PermissionLifetime;
+                allocation.Publish();
             }
             return request.Success();
         }
@@ -882,14 +947,9 @@ namespace SharpTURN
             //  as a peer of an interface's would
             if (local.AddressFamily == AddressFamily.InterNetwork && !local.Equals(IPAddress.Any) && !(IsLocalOnly && IPAddress.IsLoopback(local)))
                 return local;
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                    continue;
-                var address = nic.GetIPProperties().UnicastAddresses.Select(u => u.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
-                if (address != null)
-                    return address;
-            }
+            var address = InterfaceIPv4;
+            if (address != null)
+                return address;
             // of a host of the loopback alone, it after all
             return IPAddress.IsLoopback(local) && local.AddressFamily == AddressFamily.InterNetwork ? local : null;
         }
@@ -1020,15 +1080,16 @@ namespace SharpTURN
             // of more than a Data indication's 16 bit length takes, framed: dropped, as no client could read it
             if (TurnIndication.Size(peer, count, false) - StunMessage.HeaderLength > ushort.MaxValue)
                 return false;
-            Channel channel;
-            lock (_sync)
-            {
-                if (allocation.Closed || !allocation.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow)
-                    return false;
-                channel = allocation.ChannelOf(peer);
-                if (channel != null && channel.Expires < DateTime.UtcNow)
-                    channel = null;
-            }
+            // of no lock: of the agents of a call each sending of its own thread, the server's lock taken of each datagram held
+            //  them up of each other's
+            if (Volatile.Read(ref allocation.Closed))
+                return false;
+            var paths = allocation.Current;
+            DateTime now = DateTime.UtcNow;
+            if (!paths.Permissions.TryGetValue(peer.Address, out DateTime until) || until < now)
+                return false;
+            if (paths.ChannelsOfPeer.TryGetValue(peer, out var channel) && channel.Expires < now)
+                channel = null;
 
             int start, length;
             if (channel != null)
@@ -1089,7 +1150,24 @@ namespace SharpTURN
                 return;
             if (!IsAllowed(peer))
                 return;
-            SendToPeer(connection.Key, peer, data.Value, 0, data.Value.Length, indication.HasAttribute(TurnAttributeType.DontFragment), true);
+            var allocation = AllocationOf(connection);
+            if (allocation != null)
+                SendToPeer(allocation, peer, data.Value, 0, data.Value.Length, indication.HasAttribute(TurnAttributeType.DontFragment), true);
+        }
+
+        // the allocation of a connection's 5-tuple, open: of the one found of it before, kept on it, of no lock and no lookup of
+        //  its key of each datagram - of one thread of every client's datagrams, its share of each of them
+        private Allocation AllocationOf(StunServerConnection connection)
+        {
+            if (Volatile.Read(ref connection.State) is Allocation known && !Volatile.Read(ref known.Closed))
+                return known;
+            Allocation allocation;
+            lock (_sync)
+                _allocations.TryGetValue(connection.Key, out allocation);
+            if (allocation == null || allocation.Closed)
+                return null;
+            Volatile.Write(ref connection.State, allocation);
+            return allocation;
         }
 
         // ChannelData of the client's: of a channel bound, to its peer (RFC 8656 12.6)
@@ -1097,33 +1175,27 @@ namespace SharpTURN
         {
             if (!TurnChannelData.TryRead(buffer, offset, count, out ushort number, out int dataOffset, out int length))
                 return;
-            IPEndPoint peer;
-            lock (_sync)
-            {
-                if (!_allocations.TryGetValue(connection.Key, out var allocation) || !allocation.Channels.TryGetValue(number, out var channel) || channel.Expires < DateTime.UtcNow)
-                    return;
-                peer = channel.Peer;
-            }
-            SendToPeer(connection.Key, peer, buffer, dataOffset, length, false, false);
+            var allocation = AllocationOf(connection);
+            if (allocation == null || !allocation.Current.Channels.TryGetValue(number, out var channel) || channel.Expires < DateTime.UtcNow)
+                return;
+            SendToPeer(allocation, channel.Peer, buffer, dataOffset, length, false, false);
         }
 
-        private void SendToPeer(string key, IPEndPoint peer, byte[] buffer, int offset, int count, bool dontFragment, bool checkPermission)
+        // of no lock: of the allocation's paths as of their last change (Allocation.Publish)
+        private void SendToPeer(Allocation allocation, IPEndPoint peer, byte[] buffer, int offset, int count, bool dontFragment, bool checkPermission)
         {
-            Relay relay;
-            lock (_sync)
-            {
-                if (!_allocations.TryGetValue(key, out var allocation) || allocation.Closed)
-                    return;
-                relay = allocation.RelayOf(peer.AddressFamily);
-                // of a relay of TCP, nothing of a Send indication: its data goes over connections of their own
-                if (relay == null || relay.Socket == null && !relay.IsVirtual)
-                    return;
-                if (checkPermission && (!allocation.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow))
-                    return;
-                // the first peer its client sent to, whose its peers' answers are told to be of
-                if (relay.IsVirtual && relay.LocalPeer == null)
-                    Volatile.Write(ref relay.LocalPeer, peer);
-            }
+            if (Volatile.Read(ref allocation.Closed))
+                return;
+            var paths = allocation.Current;
+            var relay = paths.RelayOf(peer.AddressFamily);
+            // of a relay of TCP, nothing of a Send indication: its data goes over connections of their own
+            if (relay == null || relay.Socket == null && !relay.IsVirtual)
+                return;
+            if (checkPermission && (!paths.Permissions.TryGetValue(peer.Address, out DateTime until) || until < DateTime.UtcNow))
+                return;
+            // the first peer its client sent to, whose its peers' answers are told to be of
+            if (relay.IsVirtual && Volatile.Read(ref relay.LocalPeer) == null)
+                Interlocked.CompareExchange(ref relay.LocalPeer, peer, null);
             if (relay.IsVirtual)
             {
                 // of a call, of no socket: of the relayed address the client was told of, as the peer's datagram would be of it
@@ -1139,15 +1211,17 @@ namespace SharpTURN
             }
             try
             {
-                lock (relay)
+                // the DF bit set again only as a Send indication's DONT-FRAGMENT changes it; of one connection's datagrams,
+                //  of one thread at a time
+                if (relay.Family == AddressFamily.InterNetwork && relay.DontFragment != dontFragment)
                 {
-                    if (relay.Family == AddressFamily.InterNetwork && relay.DontFragment != dontFragment)
+                    lock (relay)
                     {
                         relay.Socket.DontFragment = dontFragment;
                         relay.DontFragment = dontFragment;
                     }
-                    relay.Sender.SendTo(buffer, offset, count, peer);
                 }
+                relay.Sender.SendTo(buffer, offset, count, peer);
             }
             catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException)
             {
@@ -1533,10 +1607,16 @@ namespace SharpTURN
                 foreach (var allocation in _allocations.Values)
                 {
                     expired.AddRange(allocation.Relays.Where(r => r.Expires <= now).Select(r => (allocation, r)));
+                    bool changed = false;
                     foreach (var address in allocation.Permissions.Where(p => p.Value <= now).Select(p => p.Key).ToList())
-                        allocation.Permissions.Remove(address);
+                        changed |= allocation.Permissions.Remove(address);
                     foreach (var number in allocation.Channels.Where(c => c.Value.Expires <= now).Select(c => c.Key).ToList())
+                    {
                         allocation.RemoveChannel(number);
+                        changed = true;
+                    }
+                    if (changed)
+                        allocation.Publish();
                 }
                 foreach (var token in _reservations.Where(r => r.Value.Expires <= now).Select(r => r.Key).ToList())
                 {
@@ -1577,6 +1657,7 @@ namespace SharpTURN
                     allocation.Permissions.Remove(address);
                 foreach (var channel in allocation.Channels.Values.Where(c => c.Peer.AddressFamily == relay.Family).ToList())
                     allocation.RemoveChannel(channel.Number);
+                allocation.Publish();
                 if (last)
                 {
                     allocation.Closed = true;
