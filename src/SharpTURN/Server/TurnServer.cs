@@ -1073,9 +1073,10 @@ namespace SharpTURN
             }
         }
 
-        // a peer's datagram of count bytes at RelayRoom of the buffer, to the client of the allocation, of a permission of its
+        // a peer's datagram of count bytes at offset of the buffer - of RelayRoom before it and FramingTail after it - to the
+        //  client of the allocation, of a permission of its
         //  address - of ChannelData of a channel bound to the peer, else of a Data indication - framed where it is; false of none
-        private bool ToClient(Allocation allocation, IPEndPoint peer, byte[] buffer, int count)
+        private bool ToClient(Allocation allocation, IPEndPoint peer, byte[] buffer, int offset, int count)
         {
             // of more than a Data indication's 16 bit length takes, framed: dropped, as no client could read it
             if (TurnIndication.Size(peer, count, false) - StunMessage.HeaderLength > ushort.MaxValue)
@@ -1094,12 +1095,12 @@ namespace SharpTURN
             int start, length;
             if (channel != null)
             {
-                start = RelayRoom - StunFraming.ChannelDataHeaderLength;
+                start = offset - StunFraming.ChannelDataHeaderLength;
                 length = TurnChannelData.Frame(buffer.AsSpan(start), channel.Number, count, allocation.Connection.IsStream);
             }
             else
             {
-                start = RelayRoom - TurnIndication.HeaderSize(peer);
+                start = offset - TurnIndication.HeaderSize(peer);
                 length = TurnIndication.Frame(buffer.AsSpan(start), TurnMethod.Data, peer, count);
             }
             allocation.Connection.Send(buffer, start, length);
@@ -1112,19 +1113,14 @@ namespace SharpTURN
         /// <inheritdoc/>
         public bool SendFromPeer(IPEndPoint relayed, IPEndPoint peer, ReadOnlySpan<byte> data)
         {
-            if (relayed == null || !_virtualRelays.TryGetValue(relayed, out var of))
+            if (!LocalPathOf(relayed, peer, out var allocation, out var from))
                 return false;
-            // of the peer its client sent to there: its answers of that endpoint, whichever of the peer's sends them
-            var from = Volatile.Read(ref of.Relay.LocalPeer) ?? peer;
-            if (from == null)
-                return false;
-            // of the header written before it, of the most an indication of IPv6 takes, and ChannelData's padding of a
-            //  stream after it
-            byte[] framed = ArrayPool<byte>.Shared.Rent(RelayRoom + data.Length + 4);
+            // of the header written before it, of the most an indication of IPv6 takes, and the padding after it
+            byte[] framed = ArrayPool<byte>.Shared.Rent(RelayRoom + data.Length + FramingTail);
             try
             {
                 data.CopyTo(framed.AsSpan(RelayRoom));
-                return ToClient(of.Allocation, from, framed, data.Length);
+                return ToClient(allocation, from, framed, RelayRoom, data.Length);
             }
             catch (Exception ex) when (ex is ObjectDisposedException || ex is IOException || ex is SocketException)
             {
@@ -1136,8 +1132,52 @@ namespace SharpTURN
             }
         }
 
-        // the header of a Data indication of a peer of IPv6: of a message's, an XOR-PEER-ADDRESS's, and DATA's own
-        private static readonly int RelayRoom = TurnIndication.HeaderSize(new IPEndPoint(IPAddress.IPv6Any, 0));
+        /// <inheritdoc/>
+        public bool SendFromPeer(IPEndPoint relayed, IPEndPoint peer, byte[] buffer, int offset, int count)
+        {
+            if (buffer == null)
+                throw new ArgumentNullException(nameof(buffer));
+            if (offset < 0 || count < 0 || count > buffer.Length - offset)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            // of too little room around it: of a copy
+            if (offset < RelayRoom || buffer.Length - offset - count < FramingTail)
+                return SendFromPeer(relayed, peer, new ReadOnlySpan<byte>(buffer, offset, count));
+            if (!LocalPathOf(relayed, peer, out var allocation, out var from))
+                return false;
+            try
+            {
+                return ToClient(allocation, from, buffer, offset, count);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException || ex is IOException || ex is SocketException)
+            {
+                return false;
+            }
+        }
+
+        // the allocation of a relayed address of no socket, and the peer its client sent to there - its answers of that
+        //  endpoint, whichever of the peer's sends them
+        private bool LocalPathOf(IPEndPoint relayed, IPEndPoint peer, out Allocation allocation, out IPEndPoint from)
+        {
+            allocation = null;
+            from = null;
+            if (relayed == null || !_virtualRelays.TryGetValue(relayed, out var of))
+                return false;
+            allocation = of.Allocation;
+            from = Volatile.Read(ref of.Relay.LocalPeer) ?? peer;
+            return from != null;
+        }
+
+        /// <summary>
+        /// The bytes before a peer's datagram its header is written in, of <see cref="SendFromPeer(IPEndPoint, IPEndPoint, byte[],
+        /// int, int)"/>: of a Data indication of a peer of IPv6 - a message's header, an XOR-PEER-ADDRESS's and DATA's own -
+        /// the most of any.
+        /// </summary>
+        public const int FramingRoom = 48;
+
+        /// <summary>The bytes after it its padding is written in: of DATA, or of ChannelData over a stream, to 4 bytes.</summary>
+        public const int FramingTail = 3;
+
+        private const int RelayRoom = FramingRoom;
 
         // a Send indication: to a peer of a permission, of the DF bit of a DONT-FRAGMENT (RFC 8656 11.2)
         private void OnIndication(StunMessage indication, StunServerConnection connection)
@@ -1717,7 +1757,7 @@ namespace SharpTURN
                     _pollers.Add(poller);
                 }
                 relay.Poller = poller;
-                poller.Add(relay.Socket, (peer, buffer, count) => ToClient(allocation, peer, buffer, count));
+                poller.Add(relay.Socket, (peer, buffer, count) => ToClient(allocation, peer, buffer, RelayRoom, count));
             }
         }
 

@@ -46,3 +46,7 @@ static SharpTURN.TurnRestCredentials.FindPassword(string secret) -> System.Func<
 static SharpTURN.TurnRestCredentials.Password(string secret, string username) -> string
 SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.get -> int
 SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.set -> void
+const SharpTURN.TurnServer.FramingRoom = 48 -> int
+const SharpTURN.TurnServer.FramingTail = 3 -> int
+SharpTURN.ITurnLocalRelay.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> bool
+SharpTURN.TurnServer.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> bool

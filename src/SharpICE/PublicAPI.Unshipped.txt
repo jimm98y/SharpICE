@@ -14,3 +14,6 @@ SharpICE.IceUdpMux.LocalEndPoints.get -> System.Collections.Generic.IReadOnlyLis
 SharpICE.IceUdpMux.Port.get -> int
 SharpICE.IceUdpMux.Trace.get -> System.Action<string>
 SharpICE.IceUdpMux.Trace.set -> void
+const SharpICE.IceAgent.SendRoom = 48 -> int
+const SharpICE.IceAgent.SendTail = 3 -> int
+SharpICE.IceAgent.SendInPlace(byte[] buffer, int offset, int count) -> bool
