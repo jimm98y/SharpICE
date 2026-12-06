@@ -1420,6 +1420,15 @@ namespace SharpICE
                         // the checks in flight, retransmitted, or given up
                         foreach (var pair in _pairs)
                         {
+                            // of TCP, a connection of the agent's own closed before its check was answered: made again, the
+                            // check sent over it anew
+                            if (pair.Reconnect != default && pair.State == IceCandidatePairState.InProgress && pair.Connection == null
+                                && now >= pair.Reconnect && now < pair.NextTransmission)
+                            {
+                                pair.Reconnect = default;
+                                connects.Add(pair);
+                                continue;
+                            }
                             if (pair.State != IceCandidatePairState.InProgress || now < pair.NextTransmission)
                                 continue;
                             // over TCP, no retransmissions (RFC 6544 7.1): given up as late as one of UDP is
@@ -1621,6 +1630,7 @@ namespace SharpICE
             pair.Request = request;
             pair.TransactionId = transactionId;
             pair.Transmissions = 1;
+            pair.Reconnect = default;
             pair.Timeout = _options.InitialRetransmissionTimeout;
             pair.CheckStarted = now;
             // of TCP, the whole of the time UDP's retransmissions would take, at once

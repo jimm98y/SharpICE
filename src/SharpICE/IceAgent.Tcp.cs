@@ -467,11 +467,26 @@ namespace SharpICE
                 }).ConfigureAwait(false);
 
                 // closed: its pairs failed
+                bool again = false;
                 lock (_sync)
                 {
                     _connections.Remove(connection);
                     foreach (var pair in _pairs.Where(p => p.Connection == connection))
                     {
+                        // of the agent's own connection, closed before its first check was answered - of a relayed candidate of
+                        // the peer's, its relay of no permission of the agent's address yet (RFC 6062 5.3), as the peer was told
+                        // of it later than the agent connected: connected again as a check of UDP is sent again, later each
+                        // time and as many times, within the time of the check
+                        if (!_closed && pair.State == IceCandidatePairState.InProgress && pair.Local.TcpType == IceCandidate.TcpActive
+                            && pair.LastSucceeded == DateTime.MinValue && pair.Transmissions < _options.MaxTransmissions)
+                        {
+                            pair.Connection = null;
+                            pair.Reconnect = DateTime.UtcNow + pair.Timeout;
+                            pair.Transmissions++;
+                            pair.Timeout = TimeSpan.FromTicks(pair.Timeout.Ticks * 2);
+                            again = true;
+                            continue;
+                        }
                         if (pair.State == IceCandidatePairState.InProgress && pair.TransactionId != null)
                             _transactions.Remove(Key(pair.TransactionId));
                         pair.State = IceCandidatePairState.Failed;
@@ -479,7 +494,7 @@ namespace SharpICE
                 }
                 connection.Dispose();
                 if (!_closed)
-                    Trace($"Connection to {connection.RemoteEndPoint} closed");
+                    Trace(again ? $"Connection to {connection.RemoteEndPoint} closed before its check was answered: connecting again" : $"Connection to {connection.RemoteEndPoint} closed");
             });
         }
     }

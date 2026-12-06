@@ -114,7 +114,7 @@ namespace SharpICE.Tests
             CollectionAssert.AreEqual(Enumerable.Range(0, 20).Select(i => i + large).ToArray(), received.ToArray());
         }
 
-        [TestMethod]
+        [TestMethod, DoNotParallelize] // of the processors of other tests busy, a TCP check answered before the UDP one, and the first to succeed is nominated
         public async Task PrefersUdpOverTcp()
         {
             var options = Loopback(IceRole.Controlling);

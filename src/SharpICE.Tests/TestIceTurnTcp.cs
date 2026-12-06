@@ -164,6 +164,43 @@ namespace SharpICE.Tests
         }
 
         [TestMethod]
+        public async Task ConnectsAgainToARelayedCandidateOfNoPermissionYet()
+        {
+            using var server = TurnServer(out string uri);
+            var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var options = Options(IceRole.Controlling);
+            options.Trace = message =>
+            {
+                if (message.StartsWith("Connection to", StringComparison.Ordinal) && message.Contains("closed"))
+                    closed.TrySetResult(true);
+            };
+            using var controlling = new IceAgent(options);
+            using var controlled = new IceAgent(Options(IceRole.Controlled, uri));
+            await controlling.GatherCandidatesAsync();
+            await controlled.GatherCandidatesAsync();
+            controlling.SetRemoteCredentials(controlled.LocalUfrag, controlled.LocalPassword);
+            controlled.SetRemoteCredentials(controlling.LocalUfrag, controlling.LocalPassword);
+
+            // the controlling agent told of the relayed candidate and connecting to it, the controlled one not yet told of the
+            // address to permit - as of candidates trickled, of either first: the relay closes the connection
+            foreach (var candidate in controlled.LocalCandidates.Where(c => c.IsTcp && Relayed(c) && Passive(c)))
+                Assert.IsTrue(controlling.AddRemoteCandidate(candidate.ToString()), candidate.ToString());
+            controlling.Start();
+            controlled.Start();
+            Assert.AreSame(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(Timeout)), "the relay closes a connection of no permission");
+
+            // the permission of the candidate told of now: the controlling agent's next connection is let through
+            foreach (var candidate in controlling.LocalCandidates.Where(c => c.IsTcp && Active(c)))
+                Assert.IsTrue(controlled.AddRemoteCandidate(candidate.ToString()), candidate.ToString());
+            await WaitUntil(() => controlling.SelectedPair?.Nominated == true && controlled.SelectedPair?.Nominated == true,
+                $"Not connected: {controlling.State} {controlling.SelectedPair}, {controlled.State} {controlled.SelectedPair}");
+
+            Assert.AreEqual(IceCandidateType.Relayed, controlled.SelectedPair.Local.Type);
+            Assert.AreEqual("in", await SendAndReceive(controlling, controlled, "in"));
+            Assert.AreEqual("out", await SendAndReceive(controlled, controlling, "out"));
+        }
+
+        [TestMethod]
         public async Task ConnectsThroughTcpRelaysAlone()
         {
             using var server = TurnServer(out string uri);
