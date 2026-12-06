@@ -1,6 +1,7 @@
 const SharpTURN.TurnAttributeType.AdditionalAddressFamily = 32768 -> ushort
 const SharpTURN.TurnAttributeType.AddressErrorCode = 32769 -> ushort
 const SharpTURN.TurnAttributeType.ChannelNumber = 12 -> ushort
+const SharpTURN.TurnAttributeType.ConnectionId = 42 -> ushort
 const SharpTURN.TurnAttributeType.Data = 19 -> ushort
 const SharpTURN.TurnAttributeType.DontFragment = 26 -> ushort
 const SharpTURN.TurnAttributeType.EvenPort = 24 -> ushort
@@ -13,10 +14,13 @@ const SharpTURN.TurnAttributeType.XorPeerAddress = 18 -> ushort
 const SharpTURN.TurnAttributeType.XorRelayedAddress = 22 -> ushort
 const SharpTURN.TurnConstants.MaxChannel = 20479 -> ushort
 const SharpTURN.TurnConstants.MinChannel = 16384 -> ushort
+const SharpTURN.TurnConstants.Tcp = 6 -> byte
 const SharpTURN.TurnConstants.Udp = 17 -> byte
 const SharpTURN.TurnErrorCode.AddressFamilyNotSupported = 440 -> int
 const SharpTURN.TurnErrorCode.AllocationMismatch = 437 -> int
 const SharpTURN.TurnErrorCode.AllocationQuotaReached = 486 -> int
+const SharpTURN.TurnErrorCode.ConnectionAlreadyExists = 446 -> int
+const SharpTURN.TurnErrorCode.ConnectionTimeoutOrFailure = 447 -> int
 const SharpTURN.TurnErrorCode.Forbidden = 403 -> int
 const SharpTURN.TurnErrorCode.InsufficientCapacity = 508 -> int
 const SharpTURN.TurnErrorCode.PeerAddressFamilyMismatch = 443 -> int
@@ -24,10 +28,23 @@ const SharpTURN.TurnErrorCode.UnsupportedTransportProtocol = 442 -> int
 const SharpTURN.TurnErrorCode.WrongCredentials = 441 -> int
 const SharpTURN.TurnMethod.Allocate = 3 -> ushort
 const SharpTURN.TurnMethod.ChannelBind = 9 -> ushort
+const SharpTURN.TurnMethod.Connect = 10 -> ushort
+const SharpTURN.TurnMethod.ConnectionAttempt = 12 -> ushort
+const SharpTURN.TurnMethod.ConnectionBind = 11 -> ushort
 const SharpTURN.TurnMethod.CreatePermission = 8 -> ushort
 const SharpTURN.TurnMethod.Data = 7 -> ushort
 const SharpTURN.TurnMethod.Refresh = 4 -> ushort
 const SharpTURN.TurnMethod.Send = 6 -> ushort
+const SharpTURN.TurnServer.FramingRoom = 48 -> int
+const SharpTURN.TurnServer.FramingTail = 3 -> int
+SharpTURN.ITurnLocalPeer
+SharpTURN.ITurnLocalPeer.Attach(SharpTURN.ITurnLocalRelay relay) -> void
+SharpTURN.ITurnLocalPeer.Deliver(System.Net.IPEndPoint peer, System.Net.IPEndPoint relayed, byte[] buffer, int offset, int count) -> void
+SharpTURN.ITurnLocalPeer.IsLocal(System.Net.IPEndPoint peer) -> bool
+SharpTURN.ITurnLocalRelay
+SharpTURN.ITurnLocalRelay.IsRelayed(System.Net.IPEndPoint address) -> bool
+SharpTURN.ITurnLocalRelay.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> bool
+SharpTURN.ITurnLocalRelay.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, System.ReadOnlySpan<byte> data) -> bool
 SharpTURN.TurnAllocateOptions
 SharpTURN.TurnAllocateOptions.AddressFamily.get -> System.Net.Sockets.AddressFamily?
 SharpTURN.TurnAllocateOptions.AddressFamily.set -> void
@@ -43,10 +60,13 @@ SharpTURN.TurnAllocateOptions.ReservationToken.get -> byte[]
 SharpTURN.TurnAllocateOptions.ReservationToken.set -> void
 SharpTURN.TurnAllocateOptions.ReserveNextPort.get -> bool
 SharpTURN.TurnAllocateOptions.ReserveNextPort.set -> void
+SharpTURN.TurnAllocateOptions.Tcp.get -> bool
+SharpTURN.TurnAllocateOptions.Tcp.set -> void
 SharpTURN.TurnAllocateOptions.TurnAllocateOptions() -> void
 SharpTURN.TurnAttributeType
 SharpTURN.TurnChannelData
 SharpTURN.TurnClient
+SharpTURN.TurnClient.AcceptPeerAsync(SharpTURN.TurnConnectionAttemptEventArgs attempt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpTURN.TurnTcpConnection>
 SharpTURN.TurnClient.AddressError.get -> (int Code, string Reason)?
 SharpTURN.TurnClient.AllocateAsync(SharpTURN.TurnAllocateOptions options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
 SharpTURN.TurnClient.AllocationLost -> System.EventHandler<System.Exception>
@@ -54,6 +74,8 @@ SharpTURN.TurnClient.BindChannelAsync(System.Net.IPEndPoint peer, System.Threadi
 SharpTURN.TurnClient.ChannelOf(System.Net.IPEndPoint peer) -> ushort?
 SharpTURN.TurnClient.Client.get -> SharpSTUN.StunClient
 SharpTURN.TurnClient.ConnectAsync(string uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
+SharpTURN.TurnClient.ConnectionAttempt -> System.EventHandler<SharpTURN.TurnConnectionAttemptEventArgs>
+SharpTURN.TurnClient.ConnectPeerAsync(System.Net.IPEndPoint peer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpTURN.TurnTcpConnection>
 SharpTURN.TurnClient.CreatePermissionAsync(params System.Net.IPAddress[] peers) -> System.Threading.Tasks.Task
 SharpTURN.TurnClient.CreatePermissionAsync(System.Collections.Generic.IEnumerable<System.Net.IPAddress> peers, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
 SharpTURN.TurnClient.DataReceived -> System.EventHandler<SharpTURN.TurnDataEventArgs>
@@ -62,6 +84,7 @@ SharpTURN.TurnClient.Dispose() -> void
 SharpTURN.TurnClient.HasPermission(System.Net.IPAddress peer) -> bool
 SharpTURN.TurnClient.IcmpReceived -> System.EventHandler<SharpTURN.TurnIcmpEventArgs>
 SharpTURN.TurnClient.IsAllocated.get -> bool
+SharpTURN.TurnClient.IsTcp.get -> bool
 SharpTURN.TurnClient.Lifetime.get -> System.TimeSpan
 SharpTURN.TurnClient.MappedEndPoint.get -> System.Net.IPEndPoint
 SharpTURN.TurnClient.RefreshAsync(System.TimeSpan? lifetime = null, System.Net.Sockets.AddressFamily? family = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
@@ -73,6 +96,10 @@ SharpTURN.TurnClient.SendAsync(System.Net.IPEndPoint peer, byte[] data, System.T
 SharpTURN.TurnClient.TrySend(System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> bool
 SharpTURN.TurnClient.TurnClient(SharpSTUN.StunClient client, bool ownsClient = false) -> void
 SharpTURN.TurnClient.TurnClient(SharpSTUN.StunClientOptions options) -> void
+SharpTURN.TurnConnectionAttemptEventArgs
+SharpTURN.TurnConnectionAttemptEventArgs.ConnectionId.get -> uint
+SharpTURN.TurnConnectionAttemptEventArgs.Peer.get -> System.Net.IPEndPoint
+SharpTURN.TurnConnectionAttemptEventArgs.TurnConnectionAttemptEventArgs(System.Net.IPEndPoint peer, uint connectionId) -> void
 SharpTURN.TurnConstants
 SharpTURN.TurnDataEventArgs
 SharpTURN.TurnDataEventArgs.Buffer.get -> byte[]
@@ -96,13 +123,17 @@ SharpTURN.TurnIndication
 SharpTURN.TurnMessageExtensions
 SharpTURN.TurnMethod
 SharpTURN.TurnPeers
+SharpTURN.TurnRestCredentials
 SharpTURN.TurnServer
 SharpTURN.TurnServer.AllocationCount.get -> int
 SharpTURN.TurnServer.Dispose() -> void
+SharpTURN.TurnServer.IsRelayed(System.Net.IPEndPoint address) -> bool
 SharpTURN.TurnServer.ListenDtls(System.Net.IPEndPoint endPoint) -> System.Net.IPEndPoint
 SharpTURN.TurnServer.ListenTcp(System.Net.IPEndPoint endPoint) -> System.Net.IPEndPoint
 SharpTURN.TurnServer.ListenTls(System.Net.IPEndPoint endPoint) -> System.Net.IPEndPoint
 SharpTURN.TurnServer.ListenUdp(System.Net.IPEndPoint endPoint) -> System.Net.IPEndPoint
+SharpTURN.TurnServer.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> bool
+SharpTURN.TurnServer.SendFromPeer(System.Net.IPEndPoint relayed, System.Net.IPEndPoint peer, System.ReadOnlySpan<byte> data) -> bool
 SharpTURN.TurnServer.Stun.get -> SharpSTUN.StunServer
 SharpTURN.TurnServer.TurnServer(SharpTURN.TurnServerOptions options = null) -> void
 SharpTURN.TurnServerOptions
@@ -110,14 +141,22 @@ SharpTURN.TurnServerOptions.AdvertisedRelayAddress.get -> System.Net.IPAddress
 SharpTURN.TurnServerOptions.AdvertisedRelayAddress.set -> void
 SharpTURN.TurnServerOptions.AllowPeer.get -> System.Func<System.Net.IPEndPoint, bool>
 SharpTURN.TurnServerOptions.AllowPeer.set -> void
+SharpTURN.TurnServerOptions.AllowTcpAllocations.get -> bool
+SharpTURN.TurnServerOptions.AllowTcpAllocations.set -> void
 SharpTURN.TurnServerOptions.AllowUnauthenticated.get -> bool
 SharpTURN.TurnServerOptions.AllowUnauthenticated.set -> void
 SharpTURN.TurnServerOptions.DefaultLifetime.get -> System.TimeSpan
 SharpTURN.TurnServerOptions.DefaultLifetime.set -> void
+SharpTURN.TurnServerOptions.LocalPeer.get -> SharpTURN.ITurnLocalPeer
+SharpTURN.TurnServerOptions.LocalPeer.set -> void
 SharpTURN.TurnServerOptions.MaxAllocations.get -> int
 SharpTURN.TurnServerOptions.MaxAllocations.set -> void
+SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.get -> int
+SharpTURN.TurnServerOptions.MaxAllocationsPerAddress.set -> void
 SharpTURN.TurnServerOptions.MaxAllocationsPerUser.get -> int
 SharpTURN.TurnServerOptions.MaxAllocationsPerUser.set -> void
+SharpTURN.TurnServerOptions.MaxConnectionsPerAllocation.get -> int
+SharpTURN.TurnServerOptions.MaxConnectionsPerAllocation.set -> void
 SharpTURN.TurnServerOptions.MaxLifetime.get -> System.TimeSpan
 SharpTURN.TurnServerOptions.MaxLifetime.set -> void
 SharpTURN.TurnServerOptions.MaxPermissionsPerAllocation.get -> int
@@ -135,7 +174,15 @@ SharpTURN.TurnServerOptions.Stun.set -> void
 SharpTURN.TurnServerOptions.Trace.get -> System.Action<string>
 SharpTURN.TurnServerOptions.Trace.set -> void
 SharpTURN.TurnServerOptions.TurnServerOptions() -> void
+SharpTURN.TurnTcpConnection
+SharpTURN.TurnTcpConnection.ConnectionId.get -> uint
+SharpTURN.TurnTcpConnection.Dispose() -> void
+SharpTURN.TurnTcpConnection.LocalEndPoint.get -> System.Net.IPEndPoint
+SharpTURN.TurnTcpConnection.Peer.get -> System.Net.IPEndPoint
+SharpTURN.TurnTcpConnection.Stream.get -> System.IO.Stream
 static readonly SharpTURN.TurnConstants.ChannelLifetime -> System.TimeSpan
+static readonly SharpTURN.TurnConstants.ConnectionBindTimeout -> System.TimeSpan
+static readonly SharpTURN.TurnConstants.ConnectTimeout -> System.TimeSpan
 static readonly SharpTURN.TurnConstants.DefaultLifetime -> System.TimeSpan
 static readonly SharpTURN.TurnConstants.MaxLifetime -> System.TimeSpan
 static readonly SharpTURN.TurnConstants.PermissionLifetime -> System.TimeSpan
@@ -154,15 +201,20 @@ static SharpTURN.TurnIndication.Write(System.Span<byte> destination, ushort meth
 static SharpTURN.TurnMessageExtensions.AddAddressError(this SharpSTUN.StunMessage message, System.Net.Sockets.AddressFamily family, int code, string reason) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.AddAddressFamily(this SharpSTUN.StunMessage message, ushort type, System.Net.Sockets.AddressFamily family) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.AddChannelNumber(this SharpSTUN.StunMessage message, ushort channel) -> SharpSTUN.StunMessage
+static SharpTURN.TurnMessageExtensions.AddConnectionId(this SharpSTUN.StunMessage message, uint connectionId) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.AddEvenPort(this SharpSTUN.StunMessage message, bool reserveNext) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.AddLifetime(this SharpSTUN.StunMessage message, System.TimeSpan lifetime) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.AddRequestedTransport(this SharpSTUN.StunMessage message, byte protocol = 17) -> SharpSTUN.StunMessage
 static SharpTURN.TurnMessageExtensions.GetAddressError(this SharpSTUN.StunMessage message) -> (System.Net.Sockets.AddressFamily Family, int Code, string Reason)?
 static SharpTURN.TurnMessageExtensions.GetAddressFamily(this SharpSTUN.StunMessage message, ushort type) -> System.Net.Sockets.AddressFamily?
 static SharpTURN.TurnMessageExtensions.GetChannelNumber(this SharpSTUN.StunMessage message) -> ushort?
+static SharpTURN.TurnMessageExtensions.GetConnectionId(this SharpSTUN.StunMessage message) -> uint?
 static SharpTURN.TurnMessageExtensions.GetEvenPort(this SharpSTUN.StunMessage message) -> bool?
 static SharpTURN.TurnMessageExtensions.GetIcmp(this SharpSTUN.StunMessage message) -> (byte Type, byte Code)?
 static SharpTURN.TurnMessageExtensions.GetLifetime(this SharpSTUN.StunMessage message) -> System.TimeSpan?
 static SharpTURN.TurnMessageExtensions.GetRequestedTransport(this SharpSTUN.StunMessage message) -> byte?
 static SharpTURN.TurnPeers.IsPublic(System.Net.IPAddress address) -> bool
 static SharpTURN.TurnPeers.IsPublic(System.Net.IPEndPoint endPoint) -> bool
+static SharpTURN.TurnRestCredentials.Create(string secret, System.TimeSpan lifetime, out string password, string name = null) -> string
+static SharpTURN.TurnRestCredentials.FindPassword(string secret) -> System.Func<string, string>
+static SharpTURN.TurnRestCredentials.Password(string secret, string username) -> string

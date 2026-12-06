@@ -60,8 +60,8 @@ namespace SharpSTUN
         {
             var loaded = Load(certificate);
             byte[] pkcs8 = Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(loaded.KeyPair.Private).GetEncoded();
-            var intermediates = loaded.Intermediates.Select(c => new X509Certificate2(c.GetEncoded())).ToList();
-            return new SharpDTLS.TransportCertificate(new X509Certificate2(loaded.Certificate.GetEncoded()), pkcs8, intermediates);
+            var intermediates = loaded.Intermediates.Select(c => LoadCertificate(c.GetEncoded())).ToList();
+            return new SharpDTLS.TransportCertificate(LoadCertificate(loaded.Certificate.GetEncoded()), pkcs8, intermediates);
         }
 
         public static DtlsCredentials Load(X509Certificate2 certificate)
