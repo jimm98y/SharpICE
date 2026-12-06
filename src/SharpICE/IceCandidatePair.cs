@@ -106,6 +106,8 @@ namespace SharpICE
         internal int Transmissions;
         internal TimeSpan Timeout;
         internal DateTime NextTransmission;
+        // of TCP, of a connection of the agent's own closed before its check was answered: when it is made again; of none, default
+        internal DateTime Reconnect;
         internal bool Nominating;
 
         internal static ulong ComputePriority(uint controlling, uint controlled)

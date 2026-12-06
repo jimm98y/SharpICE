@@ -125,7 +125,7 @@ namespace SharpICE.Tests
         [TestMethod]
         public void TheRoomOfAFrameInPlaceIsOfTheLargestHeader()
         {
-            Assert.AreEqual(TurnIndication.HeaderSize(new IPEndPoint(IPAddress.IPv6Any, 0)), TurnServer.FramingRoom);
+            Assert.AreEqual(TurnServer.FramingRoom, TurnIndication.HeaderSize(new IPEndPoint(IPAddress.IPv6Any, 0)));
             Assert.IsGreaterThanOrEqualTo(StunFraming.ChannelDataHeaderLength, TurnServer.FramingRoom);
         }
 

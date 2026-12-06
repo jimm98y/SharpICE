@@ -1,3 +1,5 @@
+const SharpICE.IceAgent.SendRoom = 48 -> int
+const SharpICE.IceAgent.SendTail = 3 -> int
 const SharpICE.IceCandidate.RtpComponent = 1 -> int
 const SharpICE.IceCandidate.TcpActive = "active" -> string
 const SharpICE.IceCandidate.TcpPassive = "passive" -> string
@@ -28,6 +30,8 @@ SharpICE.IceAgent.Role.get -> SharpICE.IceRole
 SharpICE.IceAgent.SelectedPair.get -> SharpICE.IceCandidatePair
 SharpICE.IceAgent.SelectedPairChanged -> System.EventHandler<SharpICE.IceCandidatePair>
 SharpICE.IceAgent.Send(byte[] buffer, int offset, int count) -> bool
+SharpICE.IceAgent.Send(System.ReadOnlySpan<byte> data) -> bool
+SharpICE.IceAgent.SendInPlace(byte[] buffer, int offset, int count) -> bool
 SharpICE.IceAgent.SetRemoteCredentials(string ufrag, string password) -> bool
 SharpICE.IceAgent.SetRemoteGatheringComplete() -> void
 SharpICE.IceAgent.SetRemoteLite(bool lite) -> void
@@ -46,6 +50,8 @@ SharpICE.IceAgentOptions.ConsentTimeout.get -> System.TimeSpan
 SharpICE.IceAgentOptions.ConsentTimeout.set -> void
 SharpICE.IceAgentOptions.DisconnectedTimeout.get -> System.TimeSpan
 SharpICE.IceAgentOptions.DisconnectedTimeout.set -> void
+SharpICE.IceAgentOptions.DtlsStack.get -> SharpSTUN.IDtlsStack
+SharpICE.IceAgentOptions.DtlsStack.set -> void
 SharpICE.IceAgentOptions.IceAgentOptions() -> void
 SharpICE.IceAgentOptions.IncludeIPv6.get -> bool
 SharpICE.IceAgentOptions.IncludeIPv6.set -> void
@@ -63,6 +69,8 @@ SharpICE.IceAgentOptions.MaxRemoteCandidates.get -> int
 SharpICE.IceAgentOptions.MaxRemoteCandidates.set -> void
 SharpICE.IceAgentOptions.MaxTcpConnections.get -> int
 SharpICE.IceAgentOptions.MaxTcpConnections.set -> void
+SharpICE.IceAgentOptions.MaxTcpConnectionsPerAddress.get -> int
+SharpICE.IceAgentOptions.MaxTcpConnectionsPerAddress.set -> void
 SharpICE.IceAgentOptions.MaxTransmissions.get -> int
 SharpICE.IceAgentOptions.MaxTransmissions.set -> void
 SharpICE.IceAgentOptions.MdnsCandidates.get -> bool
@@ -90,6 +98,8 @@ SharpICE.IceAgentOptions.StunServerTimeout.get -> System.TimeSpan
 SharpICE.IceAgentOptions.StunServerTimeout.set -> void
 SharpICE.IceAgentOptions.TcpCheckTimeout.get -> System.TimeSpan
 SharpICE.IceAgentOptions.TcpCheckTimeout.set -> void
+SharpICE.IceAgentOptions.TlsStack.get -> SharpSTUN.ITlsStack
+SharpICE.IceAgentOptions.TlsStack.set -> void
 SharpICE.IceAgentOptions.Trace.get -> System.Action<string>
 SharpICE.IceAgentOptions.Trace.set -> void
 SharpICE.IceAgentOptions.TurnCertificateValidation.get -> System.Net.Security.RemoteCertificateValidationCallback
@@ -97,6 +107,8 @@ SharpICE.IceAgentOptions.TurnCertificateValidation.set -> void
 SharpICE.IceAgentOptions.TurnServers.get -> System.Collections.Generic.List<SharpICE.IceTurnServer>
 SharpICE.IceAgentOptions.TurnServerTimeout.get -> System.TimeSpan
 SharpICE.IceAgentOptions.TurnServerTimeout.set -> void
+SharpICE.IceAgentOptions.UdpMux.get -> SharpICE.IceUdpMux
+SharpICE.IceAgentOptions.UdpMux.set -> void
 SharpICE.IceCandidate
 SharpICE.IceCandidate.Address.get -> string
 SharpICE.IceCandidate.Address.set -> void
@@ -171,6 +183,13 @@ SharpICE.IceTurnServer.Uri.get -> string
 SharpICE.IceTurnServer.Uri.set -> void
 SharpICE.IceTurnServer.Username.get -> string
 SharpICE.IceTurnServer.Username.set -> void
+SharpICE.IceUdpMux
+SharpICE.IceUdpMux.Dispose() -> void
+SharpICE.IceUdpMux.IceUdpMux(int port) -> void
+SharpICE.IceUdpMux.LocalEndPoints.get -> System.Collections.Generic.IReadOnlyList<System.Net.IPEndPoint>
+SharpICE.IceUdpMux.Port.get -> int
+SharpICE.IceUdpMux.Trace.get -> System.Action<string>
+SharpICE.IceUdpMux.Trace.set -> void
 static SharpICE.IceCandidate.ComputePriority(SharpICE.IceCandidateType type, int localPreference, int component, bool tcp = false) -> uint
 static SharpICE.IceCandidate.Parse(string line) -> SharpICE.IceCandidate
 static SharpICE.IceCandidate.TcpLocalPreference(string tcpType, int otherPreference) -> int

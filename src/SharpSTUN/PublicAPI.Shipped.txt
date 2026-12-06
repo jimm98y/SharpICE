@@ -64,7 +64,74 @@ override SharpSTUN.StunUdpTransport.RedirectAsync(System.Net.IPEndPoint server, 
 override SharpSTUN.StunUdpTransport.SendAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
 override SharpSTUN.StunUdpTransport.SendAsync(byte[] message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task
 override SharpSTUN.StunUri.ToString() -> string
+SharpSTUN.BcDtlsStack
+SharpSTUN.BcDtlsStack.BcDtlsStack() -> void
+SharpSTUN.BcDtlsStack.ConnectAsync(System.Net.Sockets.Socket socket, SharpSTUN.DtlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.IDtlsAssociation>
+SharpSTUN.BcDtlsStack.CreateServer(SharpSTUN.DtlsServerSettings settings) -> SharpSTUN.IDtlsServer
+SharpSTUN.BcDtlsStack.Name.get -> string
+SharpSTUN.BcTlsStack
+SharpSTUN.BcTlsStack.BcTlsStack() -> void
+SharpSTUN.BcTlsStack.ConnectAsync(System.IO.Stream inner, SharpSTUN.TlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream>
+SharpSTUN.BcTlsStack.CreateServer(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) -> SharpSTUN.ITlsServer
+SharpSTUN.BcTlsStack.Name.get -> string
 SharpSTUN.Crc32
+SharpSTUN.DtlsClientSettings
+SharpSTUN.DtlsClientSettings.Closed.get -> System.Action<System.Exception>
+SharpSTUN.DtlsClientSettings.Closed.set -> void
+SharpSTUN.DtlsClientSettings.DtlsClientSettings() -> void
+SharpSTUN.DtlsClientSettings.HandshakeTimeout.get -> System.TimeSpan
+SharpSTUN.DtlsClientSettings.HandshakeTimeout.set -> void
+SharpSTUN.DtlsClientSettings.RecordReceived.get -> System.Action<byte[], int, int>
+SharpSTUN.DtlsClientSettings.RecordReceived.set -> void
+SharpSTUN.DtlsClientSettings.ServerName.get -> string
+SharpSTUN.DtlsClientSettings.ServerName.set -> void
+SharpSTUN.DtlsClientSettings.ValidateServerCertificate.get -> System.Func<System.Collections.Generic.IReadOnlyList<byte[]>, bool>
+SharpSTUN.DtlsClientSettings.ValidateServerCertificate.set -> void
+SharpSTUN.DtlsServerSettings
+SharpSTUN.DtlsServerSettings.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2
+SharpSTUN.DtlsServerSettings.Certificate.set -> void
+SharpSTUN.DtlsServerSettings.Closed.get -> System.Action<System.Net.IPEndPoint>
+SharpSTUN.DtlsServerSettings.Closed.set -> void
+SharpSTUN.DtlsServerSettings.DtlsServerSettings() -> void
+SharpSTUN.DtlsServerSettings.Established.get -> System.Action<System.Net.IPEndPoint>
+SharpSTUN.DtlsServerSettings.Established.set -> void
+SharpSTUN.DtlsServerSettings.HandshakeTimeout.get -> System.TimeSpan
+SharpSTUN.DtlsServerSettings.HandshakeTimeout.set -> void
+SharpSTUN.DtlsServerSettings.RecordReceived.get -> System.Action<System.Net.IPEndPoint, byte[], int, int>
+SharpSTUN.DtlsServerSettings.RecordReceived.set -> void
+SharpSTUN.DtlsServerSettings.SendDatagram.get -> System.Action<System.Net.IPEndPoint, byte[], int, int>
+SharpSTUN.DtlsServerSettings.SendDatagram.set -> void
+SharpSTUN.DtlsStacks
+SharpSTUN.IDtlsAssociation
+SharpSTUN.IDtlsAssociation.NegotiatedVersion.get -> ushort
+SharpSTUN.IDtlsAssociation.Send(byte[] buffer, int offset, int count) -> void
+SharpSTUN.IDtlsServer
+SharpSTUN.IDtlsServer.Close(System.Net.IPEndPoint peer) -> void
+SharpSTUN.IDtlsServer.Count.get -> int
+SharpSTUN.IDtlsServer.HasAssociation(System.Net.IPEndPoint peer) -> bool
+SharpSTUN.IDtlsServer.Peers.get -> System.Collections.Generic.IReadOnlyCollection<System.Net.IPEndPoint>
+SharpSTUN.IDtlsServer.Receive(System.Net.IPEndPoint from, byte[] buffer, int offset, int count) -> void
+SharpSTUN.IDtlsServer.Send(System.Net.IPEndPoint peer, byte[] buffer, int offset, int count) -> void
+SharpSTUN.IDtlsStack
+SharpSTUN.IDtlsStack.ConnectAsync(System.Net.Sockets.Socket socket, SharpSTUN.DtlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.IDtlsAssociation>
+SharpSTUN.IDtlsStack.CreateServer(SharpSTUN.DtlsServerSettings settings) -> SharpSTUN.IDtlsServer
+SharpSTUN.IDtlsStack.Name.get -> string
+SharpSTUN.ITlsServer
+SharpSTUN.ITlsServer.AcceptAsync(System.IO.Stream inner, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream>
+SharpSTUN.ITlsStack
+SharpSTUN.ITlsStack.ConnectAsync(System.IO.Stream inner, SharpSTUN.TlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream>
+SharpSTUN.ITlsStack.CreateServer(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) -> SharpSTUN.ITlsServer
+SharpSTUN.ITlsStack.Name.get -> string
+SharpSTUN.SharpDtlsStack
+SharpSTUN.SharpDtlsStack.ConnectAsync(System.Net.Sockets.Socket socket, SharpSTUN.DtlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.IDtlsAssociation>
+SharpSTUN.SharpDtlsStack.CreateServer(SharpSTUN.DtlsServerSettings settings) -> SharpSTUN.IDtlsServer
+SharpSTUN.SharpDtlsStack.Name.get -> string
+SharpSTUN.SharpDtlsStack.SharpDtlsStack() -> void
+SharpSTUN.SharpDtlsTlsStack
+SharpSTUN.SharpDtlsTlsStack.ConnectAsync(System.IO.Stream inner, SharpSTUN.TlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream>
+SharpSTUN.SharpDtlsTlsStack.CreateServer(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) -> SharpSTUN.ITlsServer
+SharpSTUN.SharpDtlsTlsStack.Name.get -> string
+SharpSTUN.SharpDtlsTlsStack.SharpDtlsTlsStack() -> void
 SharpSTUN.StunAttribute
 SharpSTUN.StunAttribute.IsComprehensionRequired.get -> bool
 SharpSTUN.StunAttribute.StunAttribute(ushort type, byte[] value) -> void
@@ -94,6 +161,8 @@ SharpSTUN.StunClientOptions.CertificateValidation.get -> System.Net.Security.Rem
 SharpSTUN.StunClientOptions.CertificateValidation.set -> void
 SharpSTUN.StunClientOptions.DnsTimeout.get -> System.TimeSpan
 SharpSTUN.StunClientOptions.DnsTimeout.set -> void
+SharpSTUN.StunClientOptions.DtlsStack.get -> SharpSTUN.IDtlsStack
+SharpSTUN.StunClientOptions.DtlsStack.set -> void
 SharpSTUN.StunClientOptions.InitialRetransmissionTimeout.get -> System.TimeSpan
 SharpSTUN.StunClientOptions.InitialRetransmissionTimeout.set -> void
 SharpSTUN.StunClientOptions.IsKnownAttribute.get -> System.Func<ushort, bool>
@@ -111,6 +180,8 @@ SharpSTUN.StunClientOptions.ReliableTimeout.set -> void
 SharpSTUN.StunClientOptions.Software.get -> string
 SharpSTUN.StunClientOptions.Software.set -> void
 SharpSTUN.StunClientOptions.StunClientOptions() -> void
+SharpSTUN.StunClientOptions.TlsStack.get -> SharpSTUN.ITlsStack
+SharpSTUN.StunClientOptions.TlsStack.set -> void
 SharpSTUN.StunClientOptions.UseDtls.get -> bool
 SharpSTUN.StunClientOptions.UseDtls.set -> void
 SharpSTUN.StunClientOptions.Username.get -> string
@@ -122,6 +193,8 @@ SharpSTUN.StunDataEventArgs.Count.get -> int
 SharpSTUN.StunDataEventArgs.Offset.get -> int
 SharpSTUN.StunDataEventArgs.StunDataEventArgs(byte[] buffer, int offset, int count) -> void
 SharpSTUN.StunDtlsTransport
+SharpSTUN.StunDtlsTransport.NegotiatedVersion.get -> ushort
+SharpSTUN.StunDtlsTransport.Stack.get -> SharpSTUN.IDtlsStack
 SharpSTUN.StunErrorCode
 SharpSTUN.StunException
 SharpSTUN.StunException.Response.get -> SharpSTUN.StunMessage
@@ -241,14 +314,22 @@ SharpSTUN.StunServerOptions.ConnectionIdleTimeout.get -> System.TimeSpan
 SharpSTUN.StunServerOptions.ConnectionIdleTimeout.set -> void
 SharpSTUN.StunServerOptions.DtlsIdleTimeout.get -> System.TimeSpan
 SharpSTUN.StunServerOptions.DtlsIdleTimeout.set -> void
+SharpSTUN.StunServerOptions.DtlsStack.get -> SharpSTUN.IDtlsStack
+SharpSTUN.StunServerOptions.DtlsStack.set -> void
+SharpSTUN.StunServerOptions.FindPassword.get -> System.Func<string, string>
+SharpSTUN.StunServerOptions.FindPassword.set -> void
 SharpSTUN.StunServerOptions.FirstMessageTimeout.get -> System.TimeSpan
 SharpSTUN.StunServerOptions.FirstMessageTimeout.set -> void
 SharpSTUN.StunServerOptions.IsKnownAttribute.get -> System.Func<ushort, bool>
 SharpSTUN.StunServerOptions.IsKnownAttribute.set -> void
 SharpSTUN.StunServerOptions.MaxConnections.get -> int
 SharpSTUN.StunServerOptions.MaxConnections.set -> void
+SharpSTUN.StunServerOptions.MaxConnectionsPerAddress.get -> int
+SharpSTUN.StunServerOptions.MaxConnectionsPerAddress.set -> void
 SharpSTUN.StunServerOptions.MaxDtlsPeers.get -> int
 SharpSTUN.StunServerOptions.MaxDtlsPeers.set -> void
+SharpSTUN.StunServerOptions.MaxDtlsPeersPerAddress.get -> int
+SharpSTUN.StunServerOptions.MaxDtlsPeersPerAddress.set -> void
 SharpSTUN.StunServerOptions.NonceLifetime.get -> System.TimeSpan
 SharpSTUN.StunServerOptions.NonceLifetime.set -> void
 SharpSTUN.StunServerOptions.PasswordAlgorithms.get -> System.Collections.Generic.IList<SharpSTUN.StunPasswordAlgorithm>
@@ -260,12 +341,18 @@ SharpSTUN.StunServerOptions.RedirectedMethods.set -> void
 SharpSTUN.StunServerOptions.Software.get -> string
 SharpSTUN.StunServerOptions.Software.set -> void
 SharpSTUN.StunServerOptions.StunServerOptions() -> void
+SharpSTUN.StunServerOptions.TlsStack.get -> SharpSTUN.ITlsStack
+SharpSTUN.StunServerOptions.TlsStack.set -> void
 SharpSTUN.StunServerOptions.Trace.get -> System.Action<string>
 SharpSTUN.StunServerOptions.Trace.set -> void
+SharpSTUN.StunServerOptions.UnauthenticatedIdleTimeout.get -> System.TimeSpan
+SharpSTUN.StunServerOptions.UnauthenticatedIdleTimeout.set -> void
 SharpSTUN.StunServerOptions.UsernameAnonymity.get -> bool
 SharpSTUN.StunServerOptions.UsernameAnonymity.set -> void
 SharpSTUN.StunServerOptions.Users.get -> System.Collections.Generic.IDictionary<string, string>
 SharpSTUN.StunServerOptions.Users.set -> void
+SharpSTUN.StunServerOptions.WriteTimeout.get -> System.TimeSpan
+SharpSTUN.StunServerOptions.WriteTimeout.set -> void
 SharpSTUN.StunServerProtocol
 SharpSTUN.StunServerProtocol.Dtls = 3 -> SharpSTUN.StunServerProtocol
 SharpSTUN.StunServerProtocol.Tcp = 1 -> SharpSTUN.StunServerProtocol
@@ -279,6 +366,7 @@ SharpSTUN.StunServerRequest.Success() -> SharpSTUN.StunMessage
 SharpSTUN.StunServerRequest.Username.get -> string
 SharpSTUN.StunStreamTransport
 SharpSTUN.StunStreamTransport.IsSecure.get -> bool
+SharpSTUN.StunStreamTransport.TlsStack.get -> SharpSTUN.ITlsStack
 SharpSTUN.StunTransport
 SharpSTUN.StunTransport.Closed -> System.EventHandler<System.Exception>
 SharpSTUN.StunTransport.DataReceived -> System.EventHandler<SharpSTUN.StunDataEventArgs>
@@ -306,7 +394,22 @@ SharpSTUN.StunUri.StunUri() -> void
 SharpSTUN.StunUri.Transport.get -> string
 SharpSTUN.StunUri.TransportProtocol.get -> string
 SharpSTUN.StunWriter
+SharpSTUN.SystemTlsStack
+SharpSTUN.SystemTlsStack.ConnectAsync(System.IO.Stream inner, SharpSTUN.TlsClientSettings settings, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream>
+SharpSTUN.SystemTlsStack.CreateServer(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) -> SharpSTUN.ITlsServer
+SharpSTUN.SystemTlsStack.Name.get -> string
+SharpSTUN.SystemTlsStack.SystemTlsStack() -> void
+SharpSTUN.TlsClientSettings
+SharpSTUN.TlsClientSettings.ServerName.get -> string
+SharpSTUN.TlsClientSettings.ServerName.set -> void
+SharpSTUN.TlsClientSettings.TlsClientSettings() -> void
+SharpSTUN.TlsClientSettings.ValidateServerCertificate.get -> System.Func<System.Collections.Generic.IReadOnlyList<byte[]>, bool>
+SharpSTUN.TlsClientSettings.ValidateServerCertificate.set -> void
+SharpSTUN.TlsStacks
 static SharpSTUN.Crc32.Compute(byte[] buffer, int offset, int count) -> uint
+static SharpSTUN.DtlsStacks.BouncyCastle.get -> SharpSTUN.IDtlsStack
+static SharpSTUN.DtlsStacks.Default.get -> SharpSTUN.IDtlsStack
+static SharpSTUN.DtlsStacks.SharpDtls.get -> SharpSTUN.IDtlsStack
 static SharpSTUN.StunAttributeType.IsKnown(ushort type) -> bool
 static SharpSTUN.StunAttributeType.IsRetired(ushort type) -> bool
 static SharpSTUN.StunClient.CreateBindingRequest(string software = null) -> SharpSTUN.StunMessage
@@ -321,6 +424,7 @@ static SharpSTUN.StunCredentials.LongTermKey(string username, string realm, stri
 static SharpSTUN.StunCredentials.OpaqueString(string value) -> string
 static SharpSTUN.StunCredentials.UserHash(string username, string realm) -> byte[]
 static SharpSTUN.StunDtlsTransport.ConnectAsync(System.Net.IPEndPoint server, string host, System.Net.Security.RemoteCertificateValidationCallback validation = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.StunDtlsTransport>
+static SharpSTUN.StunDtlsTransport.ConnectAsync(System.Net.IPEndPoint server, string host, System.Net.Security.RemoteCertificateValidationCallback validation, SharpSTUN.IDtlsStack stack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.StunDtlsTransport>
 static SharpSTUN.StunFraming.ChannelDataSize(int dataLength, bool padded) -> int
 static SharpSTUN.StunFraming.IsChannelData(byte first) -> bool
 static SharpSTUN.StunMessage.GetMessageType(ushort method, SharpSTUN.StunMessageClass messageClass) -> ushort
@@ -329,6 +433,7 @@ static SharpSTUN.StunMessage.NewTransactionId() -> byte[]
 static SharpSTUN.StunMessage.Parse(byte[] buffer, int offset, int count) -> SharpSTUN.StunMessage
 static SharpSTUN.StunMessage.ShortTermKey(string password) -> byte[]
 static SharpSTUN.StunStreamTransport.ConnectAsync(System.Net.IPEndPoint server, string tlsHost = null, System.Net.Security.RemoteCertificateValidationCallback validation = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.StunStreamTransport>
+static SharpSTUN.StunStreamTransport.ConnectAsync(System.Net.IPEndPoint server, string tlsHost, System.Net.Security.RemoteCertificateValidationCallback validation, SharpSTUN.ITlsStack tlsStack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSTUN.StunStreamTransport>
 static SharpSTUN.StunUri.Parse(string uri) -> SharpSTUN.StunUri
 static SharpSTUN.StunUri.TryParse(string uri, out SharpSTUN.StunUri parsed) -> bool
 static SharpSTUN.StunWriter.NewTransactionId(System.Span<byte> destination) -> void
@@ -337,4 +442,8 @@ static SharpSTUN.StunWriter.WriteAttributeHeader(System.Span<byte> destination, 
 static SharpSTUN.StunWriter.WriteHeader(System.Span<byte> destination, ushort method, SharpSTUN.StunMessageClass messageClass, int attributesLength, System.ReadOnlySpan<byte> transactionId) -> void
 static SharpSTUN.StunWriter.WriteXorAddress(System.Span<byte> destination, ushort type, System.Net.IPEndPoint endPoint, System.ReadOnlySpan<byte> transactionId) -> int
 static SharpSTUN.StunWriter.XorAddressSize(System.Net.IPEndPoint endPoint) -> int
+static SharpSTUN.TlsStacks.BouncyCastle.get -> SharpSTUN.ITlsStack
+static SharpSTUN.TlsStacks.Default.get -> SharpSTUN.ITlsStack
+static SharpSTUN.TlsStacks.SharpDtls.get -> SharpSTUN.ITlsStack
+static SharpSTUN.TlsStacks.System.get -> SharpSTUN.ITlsStack
 virtual SharpSTUN.StunTransport.IsStream.get -> bool

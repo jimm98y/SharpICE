@@ -8,9 +8,10 @@ and two checks run on every `dotnet build` of each:
   as released; Unshipped is what changed since. A public symbol missing from them is a warning, RS0016, until it is
   listed - an addition breaks no one - and a listed one that is gone fails the build with RS0017.
 - **Package validation.** Each package being built is checked for its target frameworks agreeing
-  with one another: what netstandard2.0 offers, net472, net10.0 and net11.0 have to offer too. Once a
-  library has a release, it is compared with that release as well, and every binary or source
-  breaking change fails the build with a CP error.
+  with one another: what netstandard2.0 offers, net472, net10.0 and net11.0 have to offer too. Each
+  library is compared with its last release as well (`PackageValidationBaselineVersion` in its
+  project, 0.0.1 now, its net8.0 left out as net8.0 is no longer a target), and every binary or
+  source breaking change fails the build with a CP error.
 
 ## Adding to the API
 
@@ -35,7 +36,7 @@ records the removal; a member whose signature changed is a removal of the old li
 of the new one.
 
 If package validation then reports a CP error, the change breaks code built against another
-framework or, once there is one, the last release. When that is intended, record it:
+framework or the last release. When that is intended, record it:
 
 ```
 dotnet build src/SharpSTUN/SharpSTUN.csproj -c Release -p:ApiCompatGenerateSuppressionFile=true
