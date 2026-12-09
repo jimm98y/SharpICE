@@ -56,8 +56,17 @@ namespace SharpICE
 
         // the datagrams' buffers, received into of a socket's loop and returned of the agents' work items: a pool of their own,
         //  of buckets under a lock - the shared pool's of each thread and core missed of each buffer rented of one thread and
-        //  returned of another, and allocated; of at most the datagrams queued at once kept
-        internal static readonly ArrayPool<byte> DatagramBuffers = ArrayPool<byte>.Create(16384, 1024);
+        //  returned of another, and allocated; of at most the datagrams queued at once kept. Of a datagram of no more than
+        //  SmallDatagram, a copy of a buffer of its size queued, the socket's of 16 KB received into again: of 1000 viewers,
+        //  their feedback of a few hundred bytes each, a stall of the thread pool queued more than 1024, each past them a
+        //  new 16 KB - 790 MB of 45 s. The buffers made only as they are needed, of the most ever queued at once
+        internal static readonly ArrayPool<byte> DatagramBuffers = ArrayPool<byte>.Create(16384, 8192);
+
+        // of a datagram of no more than this, a copy queued: of RTP of a path's MTU, of STUN, of RTCP
+        internal const int SmallDatagram = 2048;
+
+        // a buffer of the pool of a datagram of the count's bytes of the buffer: of no more than SmallDatagram, of one of its size
+        internal static byte[] RentFor(int count) => DatagramBuffers.Rent(count <= SmallDatagram ? SmallDatagram : MaxDatagram);
 
         private readonly object _sync = new object();
         private readonly Dictionary<IPAddress, MuxSocket> _sockets = new Dictionary<IPAddress, MuxSocket>();
@@ -143,7 +152,7 @@ namespace SharpICE
             if (socket == null)
                 return;
             // of the pool, the agent's once queued: the server's buffer its own again at once
-            var copy = DatagramBuffers.Rent(MaxDatagram);
+            var copy = RentFor(count);
             Buffer.BlockCopy(buffer, offset, copy, 0, count);
             if (!socket.Dispatch(copy, count, relayed))
                 DatagramBuffers.Return(copy);
@@ -178,15 +187,19 @@ namespace SharpICE
         internal sealed class MuxSocket
         {
             // a transaction's agent is kept this long after its request: past STUN's retransmissions (RFC 8489 6.2.1: 39.5 s)
-            private static readonly long TransactionLifetime = Stopwatch.Frequency * 45;
-            private static readonly long SweepInterval = Stopwatch.Frequency * 10;
+            // of the tests, shorter
+            internal long TransactionLifetime = Stopwatch.Frequency * 45;
+            internal long SweepInterval = Stopwatch.Frequency * 10;
 
             private readonly IceUdpMux _mux;
             private readonly ConcurrentDictionary<string, Entry> _byUfrag = new ConcurrentDictionary<string, Entry>(StringComparer.Ordinal);
             private readonly ConcurrentDictionary<IPEndPoint, Entry> _byEndPoint = new ConcurrentDictionary<IPEndPoint, Entry>();
-            private readonly ConcurrentDictionary<StunTransactionKey, (Entry Entry, long At)> _byTransaction = new ConcurrentDictionary<StunTransactionKey, (Entry, long)>();
+            // of a lock, not concurrent: a ConcurrentDictionary made a node of each request, of 500 viewers' checks of consent
+            //  some a second; a Dictionary's entries of those removed are its next. Its expired, of the sweep's, a list of its own
+            private readonly Dictionary<StunTransactionKey, (Entry Entry, long At)> _byTransaction = new Dictionary<StunTransactionKey, (Entry, long)>();
+            private readonly List<StunTransactionKey> _expired = new List<StunTransactionKey>();
+            // of _byTransaction held
             private long _lastSweep = Stopwatch.GetTimestamp();
-            private int _sweeping;
 
 #if NET9_0_OR_GREATER
             private readonly ConcurrentDictionary<string, Entry>.AlternateLookup<ReadOnlySpan<char>> _byUfragOfChars;
@@ -265,11 +278,23 @@ namespace SharpICE
                     if (pair.Value == entry)
                         ((ICollection<KeyValuePair<IPEndPoint, Entry>>)_byEndPoint).Remove(pair);
                 }
-                foreach (var pair in _byTransaction)
+                lock (_byTransaction)
                 {
-                    if (pair.Value.Entry == entry)
-                        _byTransaction.TryRemove(pair.Key, out _);
+                    foreach (var pair in _byTransaction)
+                    {
+                        if (pair.Value.Entry == entry)
+                            _expired.Add(pair.Key);
+                    }
+                    RemoveExpired();
                 }
+            }
+
+            // of _byTransaction held: the keys of _expired removed of it
+            private void RemoveExpired()
+            {
+                for (int i = 0; i < _expired.Count; i++)
+                    _byTransaction.Remove(_expired[i]);
+                _expired.Clear();
             }
 
             // of a STUN request an agent sends: its response is that agent's
@@ -279,21 +304,19 @@ namespace SharpICE
                 if (length < StunMessage.HeaderLength || !StunMessage.IsStun(datagram) || (datagram[0] & 0x01) != 0 || (datagram[1] & 0x10) != 0)
                     return; // not a request: of no response
                 long now = Stopwatch.GetTimestamp();
-                _byTransaction[new StunTransactionKey(datagram.Slice(8, StunMessage.TransactionIdLength))] = (entry, now);
-                if (now - Interlocked.Read(ref _lastSweep) > SweepInterval && Interlocked.Exchange(ref _sweeping, 1) == 0)
+                var key = new StunTransactionKey(datagram.Slice(8, StunMessage.TransactionIdLength));
+                lock (_byTransaction)
                 {
-                    try
+                    _byTransaction[key] = (entry, now);
+                    if (now - _lastSweep > SweepInterval)
                     {
-                        Interlocked.Exchange(ref _lastSweep, now);
+                        _lastSweep = now;
                         foreach (var pair in _byTransaction)
                         {
                             if (now - pair.Value.At > TransactionLifetime)
-                                _byTransaction.TryRemove(pair.Key, out _);
+                                _expired.Add(pair.Key);
                         }
-                    }
-                    finally
-                    {
-                        Volatile.Write(ref _sweeping, 0);
+                        RemoveExpired();
                     }
                 }
             }
@@ -326,7 +349,15 @@ namespace SharpICE
 
                     try
                     {
-                        if (Dispatch(buffer, count, receiver.RemoteEndPoint))
+                        if (count <= SmallDatagram)
+                        {
+                            // of a copy of its size: the buffer of 16 KB received into again
+                            var copy = DatagramBuffers.Rent(SmallDatagram);
+                            Buffer.BlockCopy(buffer, 0, copy, 0, count);
+                            if (!Dispatch(copy, count, receiver.RemoteEndPoint))
+                                DatagramBuffers.Return(copy);
+                        }
+                        else if (Dispatch(buffer, count, receiver.RemoteEndPoint))
                             buffer = DatagramBuffers.Rent(MaxDatagram);
                     }
                     catch (Exception ex)
@@ -354,7 +385,11 @@ namespace SharpICE
                     {
                         // of its transaction; the address of a check it answers, the agent's from then
                         var key = new StunTransactionKey(datagram.Slice(8, StunMessage.TransactionIdLength));
-                        if (_byTransaction.TryGetValue(key, out var expected) && !expected.Entry.Removed)
+                        (Entry Entry, long At) expected;
+                        bool found;
+                        lock (_byTransaction)
+                            found = _byTransaction.TryGetValue(key, out expected);
+                        if (found && !expected.Entry.Removed)
                             return expected.Entry;
                         return _byEndPoint.TryGetValue(from, out var known) ? known : null;
                     }

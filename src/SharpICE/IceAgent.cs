@@ -215,7 +215,9 @@ namespace SharpICE
         private static readonly TimeSpan IdleCheckInterval = TimeSpan.FromMilliseconds(250);
         // the agents idle, of one timer of all of them, each tick queued of it to the pool: of a timer of each, the 1000 of a
         //  server of 1000 connections fired together, 4000 a second, and fought over the timer queue's lock
-        private static readonly System.Collections.Concurrent.ConcurrentDictionary<IceAgent, bool> s_idle = new System.Collections.Concurrent.ConcurrentDictionary<IceAgent, bool>();
+        //  Of a list under its lock, each agent of its index: a ConcurrentDictionary made a node of each agent's turn to idle
+        private static readonly List<IceAgent> s_idle = new List<IceAgent>();
+        private int _idleIndex = -1;
         // of an agent's tick queued and not run yet, none queued again: of a pool behind, of each 250 ms a tick more of each
         //  agent, 4000 a second of 1000, and the pool's queue grew without end
         private int _tickQueued;
@@ -226,16 +228,45 @@ namespace SharpICE
         };
         private static readonly Timer s_idleTimer = new Timer(_ =>
         {
-            foreach (var idle in s_idle)
+            lock (s_idle)
             {
-                if (Interlocked.Exchange(ref idle.Key._tickQueued, 1) == 0)
+                for (int i = 0; i < s_idle.Count; i++)
+                {
+                    var idle = s_idle[i];
+                    if (Interlocked.Exchange(ref idle._tickQueued, 1) == 0)
 #if NET
-                    ThreadPool.UnsafeQueueUserWorkItem(idle.Key._tickItem ??= new TickItem(idle.Key), false);
+                        ThreadPool.UnsafeQueueUserWorkItem(idle._tickItem ??= new TickItem(idle), false);
 #else
-                    ThreadPool.UnsafeQueueUserWorkItem(s_tick, idle.Key);
+                        ThreadPool.UnsafeQueueUserWorkItem(s_tick, idle);
 #endif
+                }
             }
         }, null, IdleCheckInterval, IdleCheckInterval);
+
+        // the agent of the idle ticked of the shared timer, or not: of the list's last moved to its place of its removal
+        private void SetIdle(bool idle)
+        {
+            lock (s_idle)
+            {
+                if (idle)
+                {
+                    if (_idleIndex < 0)
+                    {
+                        _idleIndex = s_idle.Count;
+                        s_idle.Add(this);
+                    }
+                }
+                else if (_idleIndex >= 0)
+                {
+                    int last = s_idle.Count - 1;
+                    var moved = s_idle[last];
+                    s_idle[_idleIndex] = moved;
+                    moved._idleIndex = _idleIndex;
+                    s_idle.RemoveAt(last);
+                    _idleIndex = -1;
+                }
+            }
+        }
 #if NET
         // the agent's tick queued of one item of its own: of a callback and its state, an item made of each, of 1000 agents
         //  4000 a second
@@ -1504,10 +1535,7 @@ namespace SharpICE
                         _tickInterval = interval;
                         bool shared = interval == IdleCheckInterval;
                         _timer?.Change(shared ? Timeout.InfiniteTimeSpan : interval, shared ? Timeout.InfiniteTimeSpan : interval);
-                        if (shared)
-                            s_idle[this] = true;
-                        else
-                            s_idle.TryRemove(this, out _);
+                        SetIdle(shared);
                     }
                 }
 
@@ -2304,7 +2332,7 @@ namespace SharpICE
                 _turns.Clear();
             }
             _timer?.Dispose();
-            s_idle.TryRemove(this, out _);
+            SetIdle(false);
             foreach (var local in _bases)
             {
                 // of the mux, the shared socket left to the others

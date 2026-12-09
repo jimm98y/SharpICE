@@ -167,5 +167,49 @@ namespace SharpICE.Tests
             entry.Execute();
             Assert.IsTrue(entry.Enqueue(IceUdpMux.DatagramBuffers.Rent(IceUdpMux.MaxDatagram), 100, from), "after the queue was handled");
         }
+
+#if NET
+        [TestMethod]
+        public async Task TheChecksOfAnAgentOfTheMuxAllocateNothing()
+        {
+            using var mux = new IceUdpMux(0);
+            using var agent = new IceAgent(new IceAgentOptions
+            {
+                IncludeLoopback = true,
+                AddressFilter = address => IPAddress.IsLoopback(address) && address.AddressFamily == AddressFamily.InterNetwork,
+                UdpMux = mux,
+            });
+            await agent.GatherCandidatesAsync();
+            var bases = (System.Collections.IList)typeof(IceAgent).GetField("_bases", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(agent);
+            var entry = bases.Cast<IceAgent.LocalBase>().Select(b => b.Mux).Single(m => m != null);
+            var setIdle = (Action<bool>)Delegate.CreateDelegate(typeof(Action<bool>), agent, typeof(IceAgent).GetMethod("SetIdle", BindingFlags.NonPublic | BindingFlags.Instance));
+
+            // a Binding request of its transaction ID of the number
+            byte[] request = new byte[StunMessage.HeaderLength];
+            request[1] = 0x01;
+            request[4] = 0x21; request[5] = 0x12; request[6] = 0xA4; request[7] = 0x42;
+            void Checks(int first)
+            {
+                for (int id = first; id < first + 200; id++)
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(request.AsSpan(16), id);
+                    entry.Expect(request, request.Length);
+                }
+                setIdle(true);
+                setIdle(false);
+            }
+
+            // each request's transaction expired of the next: the sweep's of each, the entries let go of the next ones'
+            entry.Socket.TransactionLifetime = 0;
+            entry.Socket.SweepInterval = -1;
+            Checks(0);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int round = 1; round <= 10; round++)
+                Checks(round * 1000);
+            Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            var transactions = (System.Collections.ICollection)typeof(IceUdpMux.MuxSocket).GetField("_byTransaction", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(entry.Socket);
+            Assert.IsLessThanOrEqualTo(1, transactions.Count, "the expired swept");
+        }
+#endif
     }
 }
