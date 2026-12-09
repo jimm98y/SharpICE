@@ -10,7 +10,7 @@ and two checks run on every `dotnet build` of each:
 - **Package validation.** Each package being built is checked for its target frameworks agreeing
   with one another: what netstandard2.0 offers, net472, net10.0 and net11.0 have to offer too. Each
   library is compared with its last release as well (`PackageValidationBaselineVersion` in its
-  project, 0.0.1 now, its net8.0 left out as net8.0 is no longer a target), and every binary or
+  project, 0.0.2 now), and every binary or
   source breaking change fails the build with a CP error.
 
 ## Adding to the API
